@@ -1,4 +1,5 @@
 import { formatearCLP } from '../utils/precio';
+import { imagenProducto } from '../utils/imagenProducto';
 import type { EstadoReserva, Reserva } from '../services/reservas.service';
 import ReservaModal from './ReservaModal';
 
@@ -77,7 +78,7 @@ export default function ReservaDetalleModal({
                 {item.producto.imagenUrl ? (
                   <img
                     className="h-14 w-14 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--primary-soft)] object-contain p-1 sm:h-16 sm:w-16"
-                    src={item.producto.imagenUrl}
+                    src={imagenProducto(item.producto.imagenUrl)}
                     alt=""
                   />
                 ) : (

@@ -1,4 +1,4 @@
-import { api } from './api';
+import { api, apiUrl } from './api';
 
 export interface Usuario {
     uid: number;
@@ -70,6 +70,5 @@ export async function logout(): Promise<void> {
 }
 
 export function loginConGoogle() {
-    const apiUrl = import.meta.env.VITE_API_URL || '/api';
     window.location.href = `${apiUrl}/auth/google`;
 }

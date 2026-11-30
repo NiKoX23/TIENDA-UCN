@@ -77,7 +77,18 @@ kiri compose -f podman-compose.yml logs -f
 
 La aplicación se sirve en `http://localhost`. Nginx enruta las solicitudes de `/api` al backend y las solicitudes de `/prediccion` al servicio de análisis. Esta configuración es para ejecución local; el despliegue en Dokploy puede definir los servicios individualmente y debe configurar el enrutamiento público e interno allí.
 
-## Variables por servicio en Dokploy
+## Despliegue con Docker Compose en Dokploy
+
+1. Crea un servicio **Docker Compose**, conecta el repositorio y la rama, y configura `./compose.production.yml` como **Compose Path**.
+2. En **Environment**, configura `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `MINIO_ACCESS_KEY` y `MINIO_SECRET_KEY` con valores propios. Define `CORS_ORIGIN` y `FRONTEND_URL` con la URL HTTPS de la tienda. Puedes usar `.env.example` como referencia. El Compose configura los puertos internos, `NODE_ENV=production` y las cookies seguras.
+3. En **Domains**, asigna el dominio al servicio `nginx`, puerto interno `80`, ruta `/`, y habilita HTTPS. Traefik recibe el tráfico público y Nginx enruta `/api` al backend. PostgreSQL, MinIO y analítica se usan dentro de la red del stack.
+4. Despliega y comprueba el catálogo, el inicio de sesión y la subida de imágenes. PostgreSQL ejecuta los dos SQL al inicializar un volumen vacío. Conserva `db_data` y `minio_data` entre despliegues.
+
+Si habilitas Google, configura `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `GOOGLE_CALLBACK_URL=https://<dominio>/api/auth/google/callback`. Para el alta inicial de un administrador con contraseña, configura `ADMIN_EMAILS` y `ADMIN_BOOTSTRAP_CODE` temporalmente como se explica en la sección de precarga de usuarios.
+
+Para publicar bajo una subruta, por ejemplo `/fasol/tienda-ucn`, define `FRONTEND_URL=https://<dominio>/fasol/tienda-ucn/` y `CORS_ORIGIN=https://<dominio>`. El build toma la subruta de `FRONTEND_URL`. En **Domains**, configura el prefijo como **Path** y activa **Strip Path** si Dokploy recibe las peticiones con el prefijo puesto. Si usas Google, incluye el mismo prefijo en `GOOGLE_CALLBACK_URL`.
+
+## Variables por servicio en Dokploy para despliegues separados
 
 ### Imágenes de productos con MinIO
 

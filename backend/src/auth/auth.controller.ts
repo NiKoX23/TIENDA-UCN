@@ -38,7 +38,6 @@ type GoogleAuthRequest = Request & {
 const COOKIE_OPTIONS = {
   httpOnly: true,
   sameSite: 'lax' as const,
-  path: '/',
 };
 
 @Controller('auth')
@@ -53,7 +52,12 @@ export class AuthController {
       this.config.get<string>('NODE_ENV') === 'production' ||
       this.config.get<string>('COOKIE_SECURE') === 'true';
 
-    return { ...COOKIE_OPTIONS, secure };
+    const frontendUrl = this.config.get<string>('FRONTEND_URL');
+    const path = frontendUrl && URL.canParse(frontendUrl)
+      ? `${new URL(frontendUrl).pathname.replace(/\/$/, '')}/`
+      : '/';
+
+    return { ...COOKIE_OPTIONS, secure, path };
   }
 
   private get cookieOptions() {

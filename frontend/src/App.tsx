@@ -35,7 +35,7 @@ export default function App() {
     const handleLogout = async () => {
         try {
             await logout();
-            window.location.replace('/');
+            window.location.replace(import.meta.env.BASE_URL);
         } catch {
             setUsuario(null);
             navigate('/', { replace: true });

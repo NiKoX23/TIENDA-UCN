@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { comprarProductos, listarProductos } from '../services/productos.service';
+import { imagenProducto } from '../utils/imagenProducto';
 import type { Producto } from './Productos';
 import type { Usuario } from '../services/auth.service';
 import { useCarrito } from '../hooks/useCarrito';
@@ -482,7 +483,7 @@ export default function DetalleProducto({ usuario, tema, onToggleTema, onPerfil,
             <span className="storefront-detail-media-tag absolute left-4 top-4 rounded-full border px-3 py-1.5 text-xs font-bold">
               {producto.stock > 0 ? 'Disponible' : 'Agotado'}
             </span>
-            <img src={producto.imagen} alt={producto.nombre} className="max-h-[520px] w-full max-w-[440px] object-contain drop-shadow-2xl transition duration-300 hover:scale-[1.03]" />
+            <img src={imagenProducto(producto.imagen)} alt={producto.nombre} className="max-h-[520px] w-full max-w-[440px] object-contain drop-shadow-2xl transition duration-300 hover:scale-[1.03]" />
             <span className="storefront-detail-zoom-hint absolute bottom-3.5 right-4 rounded-full px-2.5 py-1.5 text-xs">Click para ampliar</span>
           </div>
           <div className="storefront-detail-info flex flex-col justify-center gap-5">
@@ -628,7 +629,7 @@ export default function DetalleProducto({ usuario, tema, onToggleTema, onPerfil,
             >
               <img
                 ref={imgZoomRef}
-                src={producto.imagen}
+                src={imagenProducto(producto.imagen)}
                 alt={producto.nombre}
                 className="h-full w-full select-none object-contain transition-transform duration-100 ease-out"
                 style={{

@@ -2,6 +2,7 @@ import { useEffect, useState, Fragment, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { formatearCLP } from '../utils/precio';
+import { imagenProducto } from '../utils/imagenProducto';
 import {
     ajustarStock,
     actualizarVariante,
@@ -695,7 +696,7 @@ function ModalEditarVariante({ item, onCerrar, onGuardar }: ModalEditarVarianteP
                     <div className="sm:col-span-2">
                         <label htmlFor="editar-imagen-variante" className={labelCls}>URL de imagen de variante</label>
                         <input id="editar-imagen-variante" className={inputCls} maxLength={200} value={imagenUrl} onChange={(event) => setImagenUrl(event.target.value)} placeholder="Vacío: usar imagen del producto" />
-                        {imagenUrl && <img src={imagenUrl} alt={`Vista previa de ${item.nombre}`} className="mt-2 h-24 w-full rounded-lg border border-slate-400/20 bg-white object-contain p-2" />}
+                        {imagenUrl && <img src={imagenProducto(imagenUrl)} alt={`Vista previa de ${item.nombre}`} className="mt-2 h-24 w-full rounded-lg border border-slate-400/20 bg-white object-contain p-2" />}
                     </div>
                     <div>
                         <label htmlFor="editar-stock-actual" className={labelCls}>Stock actual</label>
@@ -1299,7 +1300,7 @@ export default function InventarioTab() {
                     <div className="admin-product-detail-scroll">
                         <div className="admin-product-photo-grid">
                             <div className="admin-product-photo-main">
-                                {varianteDetalle.imagenUrl ? <img src={varianteDetalle.imagenUrl} alt={varianteDetalle.nombre} /> : <div className="admin-product-photo-placeholder"><span aria-hidden="true">▧</span><span>Sin foto principal</span></div>}
+                                {varianteDetalle.imagenUrl ? <img src={imagenProducto(varianteDetalle.imagenUrl)} alt={varianteDetalle.nombre} /> : <div className="admin-product-photo-placeholder"><span aria-hidden="true">▧</span><span>Sin foto principal</span></div>}
                             </div>
                         </div>
 

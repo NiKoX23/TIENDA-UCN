@@ -1,0 +1,111 @@
+services:
+  postgres:
+    image: docker.io/library/postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:?Configura DB_NAME}
+      POSTGRES_USER: ${DB_USER:?Configura DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./docs/DB.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./docs/catalogo.sql:/docker-entrypoint-initdb.d/02-catalogo.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  minio:
+    build: ./minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:?Configura MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?Configura MINIO_SECRET_KEY}
+    volumes:
+      - minio_data:/data
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Containerfile
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:?Configura DB_NAME}
+      DB_USER: ${DB_USER:?Configura DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD}
+      NODE_ENV: production
+      BACKEND_PORT: "3000"
+      JWT_SECRET: ${JWT_SECRET:?Configura JWT_SECRET}
+      COOKIE_SECURE: "true"
+      CORS_ORIGIN: ${CORS_ORIGIN:?Configura CORS_ORIGIN}
+      FRONTEND_URL: ${FRONTEND_URL:?Configura FRONTEND_URL}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      ADMIN_BOOTSTRAP_CODE: ${ADMIN_BOOTSTRAP_CODE:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_CALLBACK_URL: ${GOOGLE_CALLBACK_URL:-}
+      ANALITICA_URL: http://analitica:8000
+      LEGACY_SALES_FILE: /app/docs/Productos.xlsx
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_BUCKET: ${MINIO_BUCKET:-productos}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?Configura MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?Configura MINIO_SECRET_KEY}
+      MINIO_CREATE_BUCKET: ${MINIO_CREATE_BUCKET:-true}
+    volumes:
+      - ./docs/Productos.xlsx:/app/docs/Productos.xlsx:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    networks:
+      default:
+        aliases:
+          - tienda-ucn-api
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Containerfile
+      args:
+        VITE_PUBLIC_URL: ${FRONTEND_URL:?Configura FRONTEND_URL}
+    restart: unless-stopped
+    networks:
+      default:
+        aliases:
+          - tienda-ucn-web
+
+  analitica:
+    build:
+      context: ./analitica
+      dockerfile: Containerfile
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:?Configura DB_NAME}
+      DB_USER: ${DB_USER:?Configura DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  nginx:
+    build:
+      context: ./nginx
+      target: production
+      args:
+        FRONTEND_HOST: tienda-ucn-web
+        BACKEND_HOST: tienda-ucn-api
+    restart: unless-stopped
+    depends_on:
+      - frontend
+      - backend
+
+volumes:
+  db_data:
+  minio_data:

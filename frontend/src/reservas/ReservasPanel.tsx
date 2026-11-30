@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatearCLP } from '../utils/precio';
+import { imagenProducto } from '../utils/imagenProducto';
 import { mensajeErrorApi } from '../utils/mensajeErrorApi';
 import {
   cancelarMiReserva,
@@ -93,7 +94,7 @@ function Miniaturas({ reserva }: { reserva: Reserva }) {
           key={item.idItem}
         >
           {item.producto.imagenUrl ? (
-            <img src={item.producto.imagenUrl} alt="" />
+            <img src={imagenProducto(item.producto.imagenUrl)} alt="" />
           ) : (
             <span aria-hidden="true">UCN</span>
           )}

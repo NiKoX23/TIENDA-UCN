@@ -15,6 +15,7 @@ import UserAvatarMenu from '../components/UserAvatarMenu';
 import { BrandLockup } from '../components/brand/BrandLogo';
 import { BrandBlocks, PatternStrip } from '../components/brand/BrandFigures';
 import { formatearCLP } from '../utils/precio';
+import { imagenProducto } from '../utils/imagenProducto';
 import ReservaForm from '../reservas/ReservaForm';
 import { crearReserva, type DatosCrearReserva } from '../services/reservas.service';
 import type { Reserva } from '../services/reservas.service';
@@ -374,7 +375,7 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
       <header className="vcm-header sticky top-0 z-20 shadow-md shadow-black/10">
         <div className="vcm-bar" aria-hidden="true" />
         <div className="mx-auto flex max-w-[1240px] flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3 sm:px-8">
-          <a className="flex items-center gap-3 whitespace-nowrap text-lg font-extrabold" href="/">
+          <a className="flex items-center gap-3 whitespace-nowrap text-lg font-extrabold" href={import.meta.env.BASE_URL}>
             <BrandLockup
               variant={tema === 'dark' ? 'white' : 'color'}
               height={28}
@@ -519,7 +520,7 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
                   aria-label={`Ver ${destacado.nombre}`}
                 >
                   <span className="absolute left-3 top-3 rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-[var(--vcm-navy)]">Destacado</span>
-                  <img src={destacado.imagen} alt={destacado.nombre} className="h-full max-h-[220px] w-full object-contain p-2 transition-transform duration-300 group-hover:scale-105" />
+                  <img src={imagenProducto(destacado.imagen)} alt={destacado.nombre} className="h-full max-h-[220px] w-full object-contain p-2 transition-transform duration-300 group-hover:scale-105" />
                 </button>
                 <div className="flex items-center justify-between gap-3">
                   <div>
@@ -607,7 +608,7 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
                       aria-label={`Ver ${producto.nombre}`}
                     >
                       <img
-                        src={producto.imagen}
+                        src={imagenProducto(producto.imagen)}
                         alt={producto.nombre}
                         loading="lazy"
                         className={`h-full w-full object-contain p-3 ${agotado ? 'grayscale' : ''}`}
