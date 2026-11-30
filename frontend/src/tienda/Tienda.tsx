@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import escudoUcn from '../assets/icons/Escudo-UCN.png';
 import type { Usuario } from '../services/auth.service';
 import { categorias } from '../productos/Productos';
@@ -513,15 +513,14 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
           <div className="vcm-card group flex flex-col gap-3.5 p-5 transition duration-200 hover:-translate-y-1 hover:shadow-lg">
             {destacado ? (
               <>
-                <button
-                  type="button"
+                <Link
                   className="vcm-gradient-bg relative grid min-h-[170px] flex-1 place-items-center overflow-hidden rounded-[var(--radius)]"
-                  onClick={() => navigate(`/producto/${destacado.codigoProducto}`)}
+                  to={`/producto/${encodeURIComponent(destacado.codigoProducto)}`}
                   aria-label={`Ver ${destacado.nombre}`}
                 >
                   <span className="absolute left-3 top-3 rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-[var(--vcm-navy)]">Destacado</span>
                   <img src={imagenProducto(destacado.imagen)} alt={destacado.nombre} className="h-full max-h-[220px] w-full object-contain p-2 transition-transform duration-300 group-hover:scale-105" />
-                </button>
+                </Link>
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p className="text-[15px] font-bold">{destacado.nombre}</p>
@@ -592,8 +591,8 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
               const tipo = categoriaProducto(producto.categoria);
               const eligeVariante = tipo === 'vestuario' || producto.numeroVariantes > 1;
               const esFavorito = favoritos.includes(producto.codigoProducto);
-              const irAlDetalle = () =>
-              navigate(`/producto/${producto.codigoProducto}?variante=${producto.idVariante}`);
+              const rutaProducto = `/producto/${encodeURIComponent(producto.codigoProducto)}?variante=${producto.idVariante}`;
+              const irAlDetalle = () => navigate(rutaProducto);
 
               return (
                 <article
@@ -601,10 +600,9 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
                   className={`vcm-card vcm-product ${fondoPorCategoria[tipo]} flex flex-col overflow-hidden transition duration-200 hover:-translate-y-1 hover:shadow-lg ${agotado ? 'opacity-80' : ''}`}
                 >
                   <div className="vcm-media relative">
-                    <button
-                      type="button"
+                    <Link
                       className="flex h-[210px] w-full items-center justify-center"
-                      onClick={irAlDetalle}
+                      to={rutaProducto}
                       aria-label={`Ver ${producto.nombre}`}
                     >
                       <img
@@ -613,7 +611,7 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
                         loading="lazy"
                         className={`h-full w-full object-contain p-3 ${agotado ? 'grayscale' : ''}`}
                       />
-                    </button>
+                    </Link>
                     <span className="absolute left-3 top-3 rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-[var(--vcm-navy)]">
                       {producto.categoria}
                     </span>
@@ -643,13 +641,12 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
 
                   <div className="flex flex-1 flex-col gap-1.5 p-4">
                     <div className="flex items-start justify-between gap-2">
-                      <button
-                        type="button"
+                      <Link
                         className="text-left text-[15px] font-bold leading-snug hover:underline"
-                        onClick={irAlDetalle}
+                        to={rutaProducto}
                       >
                         {producto.nombre}
-                      </button>
+                      </Link>
                     </div>
 
                     <p className={`text-xl font-extrabold ${agotado ? 'text-[var(--text-muted)]' : 'text-[var(--vcm-price)]'}`}>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { comprarProductos, listarProductos } from '../services/productos.service';
 import { imagenProducto } from '../utils/imagenProducto';
+import PageMetadata from '../components/PageMetadata';
 import type { Producto } from './Productos';
 import type { Usuario } from '../services/auth.service';
 import { useCarrito } from '../hooks/useCarrito';
@@ -364,12 +365,18 @@ export default function DetalleProducto({ usuario, tema, onToggleTema, onPerfil,
   };
 
   if (cargando) {
-    return <div className="storefront-page storefront-detail-state grid min-h-screen place-items-center text-sm font-bold uppercase tracking-[0.18em]">Cargando producto...</div>;
+    return (
+      <div className="storefront-page storefront-detail-state grid min-h-screen place-items-center text-sm font-bold uppercase tracking-[0.18em]">
+        <PageMetadata titulo="Producto" />
+        Cargando producto...
+      </div>
+    );
   }
 
   if (!producto) {
     return (
       <div className="storefront-page storefront-detail-state grid min-h-screen place-items-center gap-4">
+        <PageMetadata titulo={errorCarga ? 'Producto' : 'Producto no encontrado'} noIndex={!errorCarga} />
         <h2 className="text-2xl font-bold">{errorCarga || 'Producto no encontrado'}</h2>
         <BackToStore />
       </div>
@@ -378,6 +385,11 @@ export default function DetalleProducto({ usuario, tema, onToggleTema, onPerfil,
 
   return (
     <div className="storefront-page storefront-product-detail-page flex min-h-screen flex-col">
+      <PageMetadata
+        titulo={producto.nombre}
+        descripcion={producto.descripcion?.trim() || `Consulta el precio, las variantes y la disponibilidad de ${producto.nombre} en Tienda UCN.`}
+        rutaCanonica={`producto/${encodeURIComponent(producto.codigoProducto)}`}
+      />
       <Carrito
         abierto={carritoAbierto}
         items={carrito.items}

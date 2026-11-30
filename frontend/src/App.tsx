@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Navigate, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
+import { matchPath, Navigate, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import Login from './login/Login';
 import Register from './register/Register';
 import { logout, obtenerPerfil } from './services/auth.service';
@@ -9,6 +9,15 @@ import Perfil from './perfil/Perfil';
 import DetalleProducto from './productos/DetalleProducto';
 import AdminPanel from './admin/AdminPanel';
 import MisReservas from './reservas/MisReservas';
+import PageMetadata from './components/PageMetadata';
+
+const paginasPrivadas: Readonly<Partial<Record<string, { titulo: string; descripcion: string }>>> = {
+    '/admin': { titulo: 'Panel de administración', descripcion: 'Gestiona el catálogo, el inventario y las reservas de Tienda UCN.' },
+    '/login': { titulo: 'Iniciar sesión', descripcion: 'Accede a tu cuenta de Tienda UCN para comprar o consultar tus reservas.' },
+    '/perfil': { titulo: 'Mi perfil', descripcion: 'Consulta y actualiza los datos de tu cuenta en Tienda UCN.' },
+    '/register': { titulo: 'Crear cuenta', descripcion: 'Regístrate en Tienda UCN para comprar o reservar productos oficiales.' },
+    '/reservas': { titulo: 'Mis reservas', descripcion: 'Consulta el estado y las condiciones de retiro de tus reservas en Tienda UCN.' },
+};
 
 type Theme = 'dark' | 'light';
 
@@ -22,6 +31,9 @@ export default function App() {
     const [tema, setTema] = useState<Theme>(cargarTema);
     const location = useLocation();
     const navigate = useNavigate();
+    const ruta = location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
+    const esProducto = Boolean(matchPath('/producto/:id', ruta));
+    const paginaPrivada = paginasPrivadas[ruta];
 
     useEffect(() => {
         obtenerPerfil().then(setUsuario);
@@ -44,6 +56,9 @@ export default function App() {
 
     return (
         <div className="app-shell min-h-screen">
+            {ruta === '/' && <PageMetadata rutaCanonica="" />}
+            {esProducto && usuario === undefined && <PageMetadata titulo="Producto" />}
+            {ruta !== '/' && !esProducto && <PageMetadata titulo={paginaPrivada?.titulo ?? 'Página no encontrada'} descripcion={paginaPrivada?.descripcion} noIndex />}
             {location.pathname !== '/' && !location.pathname.startsWith('/producto/') && (
                 <button
                     type="button"
