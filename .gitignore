@@ -58,6 +58,8 @@ DB.sql
 package*.json
 
 /docs/
+!/docs/
+!/docs/DB.sql
 catalogo.xlsx
 *catalogo.xlsx
 Inventario.xlsx

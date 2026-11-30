@@ -7,12 +7,15 @@ import {
     actualizarDocumentoTac,
     crearDocumentoTac,
     eliminarDocumentoTac,
-    listarDocumentosTac,
+    listarDocumentosTacPagina,
     type DocumentoTac,
     type FirmaEstado,
     type PayloadDocumentoTac,
 } from '../services/ventas.service';
 import { exportarTac } from '../services/export.service';
+import PaginationControls from '../components/PaginationControls';
+import InputCLP from '../components/InputCLP';
+import type { PaginatedResponse } from '../services/pagination';
 
 const inputCls =
     'tac-filter-input w-full';
@@ -100,6 +103,9 @@ function datosFormulario(documento: DocumentoTac): FormularioDocumento {
 
 export default function ControlTacTab() {
     const [documentos, setDocumentos] = useState<DocumentoTac[]>([]);
+    const [paginaTac, setPaginaTac] = useState<PaginatedResponse<DocumentoTac>>({ items: [], page: 1, limit: 10, total: 0, totalPages: 1 });
+    const [pagina, setPagina] = useState(1);
+    const [limite, setLimite] = useState(10);
     const [inventario, setInventario] = useState<ItemInventario[]>([]);
     const [cargando, setCargando] = useState(true);
     const [guardando, setGuardando] = useState(false);
@@ -131,7 +137,9 @@ export default function ControlTacTab() {
     const cargar = async () => {
         try {
             setError('');
-            setDocumentos(await listarDocumentosTac());
+            const resultado = await listarDocumentosTacPagina(pagina, limite, { search: busqueda, estado: filtroEstado, orden });
+            setPaginaTac(resultado);
+            setDocumentos(resultado.items);
         } catch (e) {
             setError(mensajeError(e));
         } finally {
@@ -141,9 +149,12 @@ export default function ControlTacTab() {
 
     useEffect(() => {
         let activo = true;
-        listarDocumentosTac()
+        setCargando(true);
+        listarDocumentosTacPagina(pagina, limite, { search: busqueda, estado: filtroEstado, orden })
             .then((datos) => {
-                if (activo) setDocumentos(datos);
+                if (!activo) return;
+                setPaginaTac(datos);
+                setDocumentos(datos.items);
             })
             .catch((e: unknown) => {
                 if (activo) setError(mensajeError(e));
@@ -154,7 +165,7 @@ export default function ControlTacTab() {
         return () => {
             activo = false;
         };
-    }, []);
+    }, [pagina, limite, busqueda, filtroEstado, orden]);
 
     useEffect(() => {
         listarInventario()
@@ -176,7 +187,7 @@ export default function ControlTacTab() {
         };
     }, [formularioAbierto]);
 
-    const resumen = useMemo(() => {
+    const resumenCalculado = useMemo(() => {
         return documentos.reduce(
             (acc, d) => {
                 acc.monto += d.total;
@@ -188,6 +199,10 @@ export default function ControlTacTab() {
             { monto: 0, aprobados: 0, pendientes: 0, rechazados: 0 },
         );
     }, [documentos]);
+    const resumen = {
+        ...resumenCalculado,
+        ...(paginaTac.summary ?? {}),
+    };
 
     const documentosFiltrados = useMemo(() => {
         const termino = busqueda.trim().toLocaleLowerCase('es-CL');
@@ -296,16 +311,16 @@ export default function ControlTacTab() {
         <div className="tac-control-panel mt-6">
             <div className="tac-panel-surface flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-4">
                 <div className="flex flex-wrap gap-2.5 text-sm font-semibold">
-                    <button type="button" aria-pressed={filtroEstado === 'todos'} onClick={() => setFiltroEstado('todos')} className="tac-filter-chip tac-filter-chip--primary">
-                        <strong className="text-base tabular-nums">{documentos.length}</strong><span>documentos</span>
+                    <button type="button" aria-pressed={filtroEstado === 'todos'} onClick={() => { setFiltroEstado('todos'); setPagina(1); }} className="tac-filter-chip tac-filter-chip--primary">
+                        <strong className="text-base tabular-nums">{paginaTac.total}</strong><span>documentos</span>
                     </button>
-                    <button type="button" aria-pressed={filtroEstado === 'Aprobado'} onClick={() => setFiltroEstado(filtroEstado === 'Aprobado' ? 'todos' : 'Aprobado')} className="tac-filter-chip tac-filter-chip--success">
+                    <button type="button" aria-pressed={filtroEstado === 'Aprobado'} onClick={() => { setFiltroEstado(filtroEstado === 'Aprobado' ? 'todos' : 'Aprobado'); setPagina(1); }} className="tac-filter-chip tac-filter-chip--success">
                         <strong className="text-base tabular-nums">{resumen.aprobados}</strong><span>aprobados</span>
                     </button>
-                    <button type="button" aria-pressed={filtroEstado === 'Pendiente'} onClick={() => setFiltroEstado(filtroEstado === 'Pendiente' ? 'todos' : 'Pendiente')} className="tac-filter-chip tac-filter-chip--warning">
+                    <button type="button" aria-pressed={filtroEstado === 'Pendiente'} onClick={() => { setFiltroEstado(filtroEstado === 'Pendiente' ? 'todos' : 'Pendiente'); setPagina(1); }} className="tac-filter-chip tac-filter-chip--warning">
                         <strong className="text-base tabular-nums">{resumen.pendientes}</strong><span>pendientes</span>
                     </button>
-                    <button type="button" aria-pressed={filtroEstado === 'Rechazado'} onClick={() => setFiltroEstado(filtroEstado === 'Rechazado' ? 'todos' : 'Rechazado')} className="tac-filter-chip tac-filter-chip--danger">
+                    <button type="button" aria-pressed={filtroEstado === 'Rechazado'} onClick={() => { setFiltroEstado(filtroEstado === 'Rechazado' ? 'todos' : 'Rechazado'); setPagina(1); }} className="tac-filter-chip tac-filter-chip--danger">
                         <strong className="text-base tabular-nums">{resumen.rechazados}</strong><span>rechazados</span>
                     </button>
                 </div>
@@ -334,12 +349,12 @@ export default function ControlTacTab() {
             )}
 
             <div className="tac-panel-surface mt-5 flex flex-col gap-3 rounded-2xl border p-4 lg:flex-row lg:items-center lg:justify-between">
-                <p className="text-sm text-[var(--text-soft)]">{documentosFiltrados.length} de {documentos.length} documentos TAC</p>
+                <p className="text-sm text-[var(--text-soft)]">{documentosFiltrados.length} coincidencias en esta página · {paginaTac.total} documentos en total</p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(220px,1fr)_auto_auto]">
                     <input
                         aria-label="Buscar documentos TAC"
                         className="tac-filter-input sm:w-64"
-                        onChange={(event) => setBusqueda(event.target.value)}
+                        onChange={(event) => { setBusqueda(event.target.value); setPagina(1); }}
                         placeholder="Buscar TAC o producto"
                         type="search"
                         value={busqueda}
@@ -347,7 +362,7 @@ export default function ControlTacTab() {
                     <select
                         aria-label="Filtrar documentos TAC por estado"
                         className="tac-filter-input sm:w-auto"
-                        onChange={(event) => setFiltroEstado(event.target.value as typeof filtroEstado)}
+                        onChange={(event) => { setFiltroEstado(event.target.value as typeof filtroEstado); setPagina(1); }}
                         value={filtroEstado}
                     >
                         <option value="todos">Todos los estados</option>
@@ -358,7 +373,7 @@ export default function ControlTacTab() {
                     <select
                         aria-label="Ordenar documentos TAC"
                         className="tac-filter-input sm:w-auto"
-                        onChange={(event) => setOrden(event.target.value as typeof orden)}
+                        onChange={(event) => { setOrden(event.target.value as typeof orden); setPagina(1); }}
                         value={orden}
                     >
                         <option value="fecha-desc">Fecha reciente</option>
@@ -429,7 +444,7 @@ export default function ControlTacTab() {
                                 </label>
                                 <label className="tac-dialog-label text-xs font-bold">
                                     Precio TAC unitario
-                                    <input className={`${inputCls} mt-1`} type="number" min="0" step="1" required disabled={Boolean(editando?.tieneVenta)} value={formulario.precioTac} onChange={(e) => setFormulario({ ...formulario, precioTac: e.target.value })} />
+                                    <InputCLP className={`${inputCls} mt-1`} required disabled={Boolean(editando?.tieneVenta)} value={formulario.precioTac} onValueChange={(precioTac) => setFormulario({ ...formulario, precioTac })} />
                                 </label>
                                 <label className="tac-dialog-label text-xs font-bold">
                                     Responsable
@@ -549,6 +564,14 @@ export default function ControlTacTab() {
                             <p className="mt-1 text-sm">{documentos.length === 0 ? 'Crea un documento nuevo para verlo aquí.' : 'Prueba con otra búsqueda o estado.'}</p>
                         </div>
                     )}
+                    <PaginationControls
+                        page={pagina}
+                        limit={limite}
+                        total={paginaTac.total}
+                        totalPages={paginaTac.totalPages}
+                        onPageChange={setPagina}
+                        onLimitChange={(nuevoLimite) => { setLimite(nuevoLimite); setPagina(1); }}
+                    />
                 </div>
             )}
         </div>

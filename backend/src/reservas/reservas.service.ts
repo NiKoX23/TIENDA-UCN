@@ -11,6 +11,7 @@ import { EstadoReserva } from './estado-reserva.enum';
 import { ItemReserva } from './item-reserva.entity';
 import { Reserva } from './reserva.entity';
 import { CrearReservaDto } from './reservas.dto';
+import { paginate } from '../common/pagination';
 
 const relacionesReserva = {
   usuario: true,
@@ -152,6 +153,23 @@ export class ReservasService {
       order: { fechaCreacion: 'DESC' },
     });
     return reservas.map((reserva) => this.serializar(reserva, true));
+  }
+
+  async listarPropiasPaginado(uid: number, page?: string, limit?: string) {
+    return paginate(await this.listarPropias(uid), page, limit);
+  }
+
+  async listarTodasPaginado(page?: string, limit?: string, search = '', estado = '', orden = 'proxima') {
+    const consulta = search.trim().toLocaleLowerCase('es-CL');
+    const reservas = (await this.listarTodas()).filter((reserva) => {
+      const coincideTexto = !consulta || `${reserva.codigoReserva} ${reserva.usuario?.nombre ?? ''} ${reserva.usuario?.email ?? ''}`.toLocaleLowerCase('es-CL').includes(consulta);
+      return coincideTexto && (!estado || reserva.estado === estado);
+    }).sort((a, b) => {
+      const fecha = a.fechaRetiro.localeCompare(b.fechaRetiro);
+      if (fecha !== 0) return orden === 'lejana' ? -fecha : fecha;
+      return b.fechaCreacion.getTime() - a.fechaCreacion.getTime();
+    });
+    return paginate(reservas, page, limit);
   }
 
   async cancelarPropia(uid: number, idReserva: number) {

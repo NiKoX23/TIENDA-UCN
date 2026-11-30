@@ -17,9 +17,12 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
   validate(accessToken: string, refreshToken: string, profile: Profile) {
     const email = profile.emails?.[0]?.value;
 
-    if (!email) {
+    const datos = (profile as Profile & {
+      _json?: { verified_email?: boolean; email_verified?: boolean };
+    })._json;
+    if (!email || (datos?.verified_email !== true && datos?.email_verified !== true)) {
       throw new UnauthorizedException(
-        'No se pudo obtener el correo electrónico del perfil de Google',
+        'Google no confirmó el correo electrónico del perfil',
       );
     }
 

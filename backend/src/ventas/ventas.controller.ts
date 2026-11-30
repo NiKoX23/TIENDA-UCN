@@ -8,6 +8,7 @@ import {
   Patch,
   Post,
   UseGuards,
+  Query,
 } from '@nestjs/common';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -31,6 +32,17 @@ export class VentasController {
     return this.ventasService.listarRegistroVentas();
   }
 
+  @Get('registro/paginado')
+  listarRegistroPaginado(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+    @Query('tipo') tipo?: string,
+    @Query('orden') orden?: string,
+  ) {
+    return this.ventasService.listarRegistroVentasPaginado(page, limit, search, tipo, orden);
+  }
+
   @Post('registro')
   registrarVenta(@Body() dto: RegistrarVentaDto) {
     return this.ventasService.registrarVenta(dto);
@@ -39,6 +51,17 @@ export class VentasController {
   @Get('tac')
   listarDocumentosTac() {
     return this.ventasService.listarDocumentosTac();
+  }
+
+  @Get('tac/paginado')
+  listarDocumentosTacPaginado(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+    @Query('estado') estado?: string,
+    @Query('orden') orden?: string,
+  ) {
+    return this.ventasService.listarDocumentosTacPaginado(page, limit, search, estado, orden);
   }
 
   @Post('tac')

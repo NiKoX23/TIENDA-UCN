@@ -6,6 +6,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { Usuario } from './usuario.entity';
+import { RolPendiente } from './rol-pendiente.entity';
 import { GoogleStrategy } from './strategies/google.strategy';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { OptionalJwtAuthGuard } from './guards/jwt-auth.guard';
@@ -18,7 +19,7 @@ const googleProviders =
 @Module({
   imports: [
     ConfigModule,
-    TypeOrmModule.forFeature([Usuario]),
+    TypeOrmModule.forFeature([Usuario, RolPendiente]),
     PassportModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],

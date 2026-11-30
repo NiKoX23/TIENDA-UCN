@@ -1,4 +1,5 @@
 import { api } from './api';
+import type { PaginatedResponse } from './pagination';
 
 export type EstadoInventario = 'CRITICO' | 'BAJO' | 'NORMAL' | 'ALTO';
 
@@ -69,8 +70,22 @@ export async function listarInventario(): Promise<ItemInventario[]> {
     return data;
 }
 
+export async function listarInventarioPagina(
+    page: number,
+    limit: number,
+    filters: { search?: string; categoria?: string; estado?: string } = {},
+): Promise<PaginatedResponse<ItemInventario>> {
+    const { data } = await api.get<PaginatedResponse<ItemInventario>>('/productos/admin/inventario/paginado', { params: { page, limit, ...filters } });
+    return data;
+}
+
 export async function listarCategorias(): Promise<CategoriaOpcion[]> {
     const { data } = await api.get<CategoriaOpcion[]>('/productos/categorias');
+    return data;
+}
+
+export async function crearCategoria(nombre: string): Promise<CategoriaOpcion> {
+    const { data } = await api.post<CategoriaOpcion>('/productos/admin/categorias', { nombre });
     return data;
 }
 
@@ -79,7 +94,14 @@ export async function ajustarStock(sku: string, stock: number): Promise<{ sku: s
     return data;
 }
 
-export async function crearProducto(payload: NuevoProductoPayload): Promise<{ codigoProducto: string; nombre: string }> {
+export async function crearProducto(payload: NuevoProductoPayload, imagen?: File): Promise<{ codigoProducto: string; nombre: string }> {
+    if (imagen) {
+        const formulario = new FormData();
+        formulario.set('producto', JSON.stringify(payload));
+        formulario.set('imagen', imagen);
+        const { data } = await api.post('/productos/admin/inventario/con-imagen', formulario);
+        return data;
+    }
     const { data } = await api.post('/productos/admin/inventario', payload);
     return data;
 }

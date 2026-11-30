@@ -7,6 +7,7 @@ import {
     type ResumenDashboard,
 } from '../services/dashboard.service';
 import CountUp from '../components/brand/CountUp';
+import PaginationControls from '../components/PaginationControls';
 
 const botonSecundarioCls = 'vcm-btn vcm-btn--surface vcm-btn--sm';
 
@@ -75,17 +76,22 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
     const [error, setError] = useState('');
     const [busquedaProducto, setBusquedaProducto] = useState('');
     const [ordenProducto, setOrdenProducto] = useState('nombre');
-    const [productosVisibles, setProductosVisibles] = useState(4);
     const [busquedaAlerta, setBusquedaAlerta] = useState('');
     const [filtroAlerta, setFiltroAlerta] = useState('todos');
     const [ordenAlerta, setOrdenAlerta] = useState('prioridad');
-    const [alertasVisibles, setAlertasVisibles] = useState(4);
+    const [paginaProductos, setPaginaProductos] = useState(1);
+    const [limiteProductos, setLimiteProductos] = useState(10);
+    const [paginaAlertas, setPaginaAlertas] = useState(1);
+    const [limiteAlertas, setLimiteAlertas] = useState(10);
 
     const cargar = async () => {
         setError('');
         setCargando(true);
         try {
-            setResumen(await obtenerResumen());
+            setResumen(await obtenerResumen({
+                productoPage: paginaProductos, productoLimit: limiteProductos, productoSearch: busquedaProducto, productoOrder: ordenProducto,
+                alertaPage: paginaAlertas, alertaLimit: limiteAlertas, alertaSearch: busquedaAlerta, alertaEstado: filtroAlerta, alertaOrder: ordenAlerta,
+            }));
         } catch (e) {
             setError(mensajeError(e));
         } finally {
@@ -95,7 +101,11 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
 
     useEffect(() => {
         let activo = true;
-        obtenerResumen()
+        setError('');
+        obtenerResumen({
+            productoPage: paginaProductos, productoLimit: limiteProductos, productoSearch: busquedaProducto, productoOrder: ordenProducto,
+            alertaPage: paginaAlertas, alertaLimit: limiteAlertas, alertaSearch: busquedaAlerta, alertaEstado: filtroAlerta, alertaOrder: ordenAlerta,
+        })
             .then((datos) => {
                 if (activo) setResumen(datos);
             })
@@ -108,7 +118,7 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
         return () => {
             activo = false;
         };
-    }, []);
+    }, [paginaProductos, limiteProductos, busquedaProducto, ordenProducto, paginaAlertas, limiteAlertas, busquedaAlerta, filtroAlerta, ordenAlerta]);
 
     if (cargando) {
         return (
@@ -132,29 +142,8 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
     if (!resumen) return null;
 
     const { general, ventas, controlTac } = resumen;
-    const productosFiltrados = resumen.resumenPorProducto
-        .filter((producto) => `${producto.nombre} ${producto.codigoProducto}`.toLocaleLowerCase('es-CL').includes(busquedaProducto.toLocaleLowerCase('es-CL')))
-        .sort((a, b) => {
-            if (ordenProducto === 'stock') return a.stock - b.stock;
-            if (ordenProducto === 'vendidos') return b.vendidos - a.vendidos;
-            if (ordenProducto === 'porcentaje') return b.porcentajeVendido - a.porcentajeVendido;
-            if (ordenProducto === 'nombre') return a.nombre.localeCompare(b.nombre, 'es-CL');
-            return b.ingresoNormal - a.ingresoNormal;
-        });
-    const alertasFiltradas = resumen.alertasStockBajo
-        .filter((alerta) => {
-            const coincideBusqueda = `${alerta.nombre} ${alerta.codigoProducto} ${alerta.talla} ${alerta.color ?? ''}`
-                .toLocaleLowerCase('es-CL').includes(busquedaAlerta.toLocaleLowerCase('es-CL'));
-            const estado = alerta.stock === 0 ? 'agotado' : alerta.estado.toLocaleLowerCase('es-CL');
-            return coincideBusqueda && (filtroAlerta === 'todos' || estado === filtroAlerta);
-        })
-        .sort((a, b) => {
-            if (ordenAlerta === 'nombre-az') return a.nombre.localeCompare(b.nombre, 'es-CL');
-            if (ordenAlerta === 'nombre-za') return b.nombre.localeCompare(a.nombre, 'es-CL');
-            if (ordenAlerta === 'stock') return a.stock - b.stock;
-            const prioridad = (alerta: AlertaStock) => alerta.stock === 0 ? 0 : alerta.estado === 'CRITICO' ? 1 : alerta.estado === 'BAJO' ? 2 : 3;
-            return prioridad(a) - prioridad(b);
-        });
+    const productosFiltrados = resumen.resumenPorProducto;
+    const alertasFiltradas = resumen.alertasStockBajo;
 
     return (
         <div>
@@ -222,12 +211,12 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
                         <input
                             aria-label="Buscar producto"
                             className="vcm-input vcm-input--sm"
-                            onChange={(event) => { setBusquedaProducto(event.target.value); setProductosVisibles(4); }}
+                            onChange={(event) => { setBusquedaProducto(event.target.value); setPaginaProductos(1); }}
                             placeholder="Buscar producto"
                             type="search"
                             value={busquedaProducto}
                         />
-                        <select aria-label="Ordenar productos" className="vcm-select vcm-select--sm" onChange={(event) => { setOrdenProducto(event.target.value); setProductosVisibles(4); }} value={ordenProducto}>
+                        <select aria-label="Ordenar productos" className="vcm-select vcm-select--sm" onChange={(event) => { setOrdenProducto(event.target.value); setPaginaProductos(1); }} value={ordenProducto}>
                             <option value="ingreso">Mayor ingreso</option>
                             <option value="stock">Menor stock</option>
                             <option value="vendidos">Más vendidos</option>
@@ -249,7 +238,7 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--border)]">
-                            {productosFiltrados.slice(0, productosVisibles).map((prod) => (
+                            {productosFiltrados.map((prod) => (
                                 <tr className="hover:bg-[var(--primary-soft)]" key={prod.codigoProducto}>
                                     <td className="px-3 py-2">
                                         <p className="font-medium text-[var(--text)]">{prod.nombre}</p>
@@ -265,13 +254,9 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
                         </tbody>
                     </table>
                     {productosFiltrados.length === 0 && <p className="py-6 text-center text-sm text-[var(--text-muted)]">No hay productos que coincidan.</p>}
-                    {productosVisibles < productosFiltrados.length && (
-                        <div className="flex justify-center border-t border-[var(--border)] py-3">
-                            <button className="vcm-btn vcm-btn--primary vcm-btn--sm" onClick={() => setProductosVisibles((actual) => actual + 4)} type="button">
-                                Cargar más productos (+{Math.min(4, productosFiltrados.length - productosVisibles)})
-                            </button>
-                        </div>
-                    )}
+                </div>
+                <div className="mt-2 overflow-hidden rounded-lg border border-[var(--border)]">
+                    <PaginationControls page={resumen.productoPage} limit={resumen.productoLimit} total={resumen.resumenPorProductoTotal} totalPages={resumen.productoTotalPages} onPageChange={setPaginaProductos} onLimitChange={(limite) => { setPaginaProductos(1); setLimiteProductos(limite); }} />
                 </div>
             </section>
 
@@ -279,24 +264,24 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <TituloSeccion>Alertas de stock bajo</TituloSeccion>
-                        <p className="mt-1 text-xs text-[var(--text-muted)]">{num(resumen.alertasStockBajo.length)} variantes requieren atención</p>
+                        <p className="mt-1 text-xs text-[var(--text-muted)]">{num(resumen.alertasStockBajoTotal)} variantes requieren atención</p>
                     </div>
                     <div className="flex flex-wrap gap-2">
                         <input
                             aria-label="Buscar alerta"
                             className="vcm-input vcm-input--sm"
-                            onChange={(event) => { setBusquedaAlerta(event.target.value); setAlertasVisibles(4); }}
+                            onChange={(event) => { setBusquedaAlerta(event.target.value); setPaginaAlertas(1); }}
                             placeholder="Buscar alerta"
                             type="search"
                             value={busquedaAlerta}
                         />
-                        <select aria-label="Filtrar alertas por estado" className="vcm-select vcm-select--sm" onChange={(event) => { setFiltroAlerta(event.target.value); setAlertasVisibles(4); }} value={filtroAlerta}>
+                        <select aria-label="Filtrar alertas por estado" className="vcm-select vcm-select--sm" onChange={(event) => { setFiltroAlerta(event.target.value); setPaginaAlertas(1); }} value={filtroAlerta}>
                             <option value="todos">Todos los estados</option>
                             <option value="agotado">Agotado</option>
                             <option value="critico">Crítico</option>
                             <option value="bajo">Bajo</option>
                         </select>
-                        <select aria-label="Ordenar alertas" className="vcm-select vcm-select--sm" onChange={(event) => { setOrdenAlerta(event.target.value); setAlertasVisibles(4); }} value={ordenAlerta}>
+                        <select aria-label="Ordenar alertas" className="vcm-select vcm-select--sm" onChange={(event) => { setOrdenAlerta(event.target.value); setPaginaAlertas(1); }} value={ordenAlerta}>
                             <option value="prioridad">Prioridad</option>
                             <option value="stock">Menor stock</option>
                             <option value="nombre-az">Nombre A-Z</option>
@@ -318,7 +303,7 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-[var(--border)]">
-                                {alertasFiltradas.slice(0, alertasVisibles).map((alerta) => {
+                                {alertasFiltradas.map((alerta) => {
                                     const agotado = alerta.stock === 0;
                                     return (
                                         <tr className="hover:bg-[var(--primary-soft)]" key={alerta.sku}>
@@ -334,15 +319,11 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
                                 })}
                             </tbody>
                         </table>
-                        {alertasVisibles < alertasFiltradas.length && (
-                            <div className="flex justify-center border-t border-[var(--border)] py-3">
-                                <button className="vcm-btn vcm-btn--primary vcm-btn--sm" onClick={() => setAlertasVisibles((actual) => actual + 4)} type="button">
-                                    Cargar más alertas (+{Math.min(4, alertasFiltradas.length - alertasVisibles)})
-                                </button>
-                            </div>
-                        )}
                     </div>
                 )}
+                <div className="mt-2 overflow-hidden rounded-lg border border-[var(--border)]">
+                    <PaginationControls page={resumen.alertaPage} limit={resumen.alertaLimit} total={resumen.alertasStockBajoTotal} totalPages={resumen.alertaTotalPages} onPageChange={setPaginaAlertas} onLimitChange={(limite) => { setPaginaAlertas(1); setLimiteAlertas(limite); }} />
+                </div>
             </section>
         </div>
     );

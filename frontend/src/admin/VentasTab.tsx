@@ -3,13 +3,15 @@ import axios from 'axios';
 import { formatearCLP } from '../utils/precio';
 import { listarInventario, type ItemInventario } from '../services/inventario.service';
 import {
-    listarRegistroVentas,
+    listarRegistroVentasPagina,
     registrarVenta,
     type PayloadRegistrarVenta,
     type RegistroVentaItem,
     type TipoVenta,
 } from '../services/ventas.service';
 import { exportarVentas } from '../services/export.service';
+import PaginationControls from '../components/PaginationControls';
+import type { PaginatedResponse } from '../services/pagination';
 
 const inputCls =
     'w-full rounded-xl border border-slate-400/20 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none focus:border-violet-400/60';
@@ -124,12 +126,13 @@ function agruparBoletas(registros: RegistroHistorialVenta[]): BoletaHistorial[] 
 interface ResultadoCargaVentas {
     registros: RegistroHistorialVenta[] | null;
     productos: ItemInventario[] | null;
+    pagina: PaginatedResponse<RegistroVentaItem> | null;
     errores: string[];
 }
 
-async function cargarRegistroYProductos(): Promise<ResultadoCargaVentas> {
+async function cargarRegistroYProductos(page: number, limit: number, filters: { search?: string; tipo?: string; orden?: string }): Promise<ResultadoCargaVentas> {
     const [ventas, inventario] = await Promise.allSettled([
-        listarRegistroVentas(),
+        listarRegistroVentasPagina(page, limit, filters),
         listarInventario(),
     ]);
     const errores: string[] = [];
@@ -142,7 +145,8 @@ async function cargarRegistroYProductos(): Promise<ResultadoCargaVentas> {
     }
 
     return {
-        registros: ventas.status === 'fulfilled' ? convertirRegistros(ventas.value) : null,
+        registros: ventas.status === 'fulfilled' ? convertirRegistros(ventas.value.items) : null,
+        pagina: ventas.status === 'fulfilled' ? ventas.value : null,
         productos: inventario.status === 'fulfilled'
             ? inventario.value.filter((producto) => producto.activo)
             : null,
@@ -426,6 +430,9 @@ function ModalVerBoleta({ boleta, onCerrar }: { boleta: BoletaHistorial; onCerra
 
 export default function VentasTab() {
     const [registro, setRegistro] = useState<RegistroHistorialVenta[]>([]);
+    const [paginaVentas, setPaginaVentas] = useState<PaginatedResponse<RegistroVentaItem>>({ items: [], page: 1, limit: 10, total: 0, totalPages: 1 });
+    const [pagina, setPagina] = useState(1);
+    const [limite, setLimite] = useState(10);
     const [productos, setProductos] = useState<ItemInventario[]>([]);
     const [cargando, setCargando] = useState(true);
     const [error, setError] = useState('');
@@ -435,7 +442,6 @@ export default function VentasTab() {
     const [busqueda, setBusqueda] = useState('');
     const [filtroTipo, setFiltroTipo] = useState('todos');
     const [orden, setOrden] = useState('fecha-desc');
-    const [ventasVisibles, setVentasVisibles] = useState(4);
     const [boletaSeleccionada, setBoletaSeleccionada] = useState<BoletaHistorial | null>(null);
 
     const manejarExportar = async () => {
@@ -455,9 +461,10 @@ export default function VentasTab() {
     const cargar = async () => {
         setCargando(true);
         try {
-            const resultado = await cargarRegistroYProductos();
+            const resultado = await cargarRegistroYProductos(pagina, limite, { search: busqueda, tipo: filtroTipo === 'todos' ? '' : filtroTipo, orden });
             if (resultado.registros !== null) setRegistro(resultado.registros);
             if (resultado.productos !== null) setProductos(resultado.productos);
+            if (resultado.pagina !== null) setPaginaVentas(resultado.pagina);
             setError(resultado.errores.join(' '));
         } finally {
             setCargando(false);
@@ -466,11 +473,13 @@ export default function VentasTab() {
 
     useEffect(() => {
         let activo = true;
-        cargarRegistroYProductos()
+        setCargando(true);
+        cargarRegistroYProductos(pagina, limite, { search: busqueda, tipo: filtroTipo === 'todos' ? '' : filtroTipo, orden })
             .then((resultado) => {
                 if (!activo) return;
                 if (resultado.registros !== null) setRegistro(resultado.registros);
                 if (resultado.productos !== null) setProductos(resultado.productos);
+                if (resultado.pagina !== null) setPaginaVentas(resultado.pagina);
                 setError(resultado.errores.join(' '));
             })
             .finally(() => {
@@ -479,7 +488,7 @@ export default function VentasTab() {
         return () => {
             activo = false;
         };
-    }, []);
+    }, [pagina, limite, busqueda, filtroTipo, orden]);
 
     const totales = useMemo(() => {
         return registro.reduce(
@@ -529,9 +538,11 @@ export default function VentasTab() {
             setExito(
                 `Venta ${payload.tipoVenta.toUpperCase()} registrada · ${resultado.numeroDocumento} · ${formatearCLP(resultado.total)}`,
             );
-            const carga = await cargarRegistroYProductos();
+            setPagina(1);
+            const carga = await cargarRegistroYProductos(1, limite, { search: busqueda, tipo: filtroTipo === 'todos' ? '' : filtroTipo, orden });
             if (carga.registros !== null) setRegistro(carga.registros);
             if (carga.productos !== null) setProductos(carga.productos);
+            if (carga.pagina !== null) setPaginaVentas(carga.pagina);
             setError(carga.errores.join(' '));
         } catch (e) {
             setError(mensajeError(e));
@@ -543,7 +554,7 @@ export default function VentasTab() {
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap gap-2 text-xs font-bold">
                     <span className="rounded-full border border-slate-400/15 bg-slate-950/50 px-3 py-1.5 text-slate-300">
-                        {boletas.length} boletas · {totales.cantidad} unidades
+                        Mostrando {boletas.length} de {paginaVentas.total} boletas · {totales.cantidad} unidades en esta página
                     </span>
                     <span className="rounded-full border border-slate-400/15 bg-slate-950/50 px-3 py-1.5 text-slate-300">
                         Ingreso {formatearCLP(totales.subtotal)}
@@ -582,17 +593,17 @@ export default function VentasTab() {
                     <input
                         aria-label="Buscar en el historial de ventas"
                         className="w-44 rounded-md border border-slate-400/20 bg-slate-950/30 px-3 py-2 text-xs text-slate-200 outline-none placeholder:text-slate-500 focus:border-slate-400/50"
-                        onChange={(event) => { setBusqueda(event.target.value); setVentasVisibles(4); }}
+                        onChange={(event) => { setBusqueda(event.target.value); setPagina(1); }}
                         placeholder="Buscar venta o producto"
                         type="search"
                         value={busqueda}
                     />
-                    <select aria-label="Filtrar historial por tipo de venta" className="rounded-md border border-slate-400/20 bg-slate-950/30 px-3 py-2 text-xs text-slate-200 outline-none" onChange={(event) => { setFiltroTipo(event.target.value); setVentasVisibles(4); }} value={filtroTipo}>
+                    <select aria-label="Filtrar historial por tipo de venta" className="rounded-md border border-slate-400/20 bg-slate-950/30 px-3 py-2 text-xs text-slate-200 outline-none" onChange={(event) => { setFiltroTipo(event.target.value); setPagina(1); }} value={filtroTipo}>
                         <option value="todos">Todos los tipos</option>
                         <option value="normal">Normal</option>
                         <option value="tac">TAC</option>
                     </select>
-                    <select aria-label="Ordenar historial de ventas" className="rounded-md border border-slate-400/20 bg-slate-950/30 px-3 py-2 text-xs text-slate-200 outline-none" onChange={(event) => { setOrden(event.target.value); setVentasVisibles(4); }} value={orden}>
+                    <select aria-label="Ordenar historial de ventas" className="rounded-md border border-slate-400/20 bg-slate-950/30 px-3 py-2 text-xs text-slate-200 outline-none" onChange={(event) => { setOrden(event.target.value); setPagina(1); }} value={orden}>
                         <option value="fecha-desc">Fecha reciente</option>
                         <option value="fecha-asc">Fecha antigua</option>
                         <option value="subtotal">Mayor subtotal</option>
@@ -621,7 +632,7 @@ export default function VentasTab() {
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-400/10">
-                            {ventasFiltradas.slice(0, ventasVisibles).map((boleta) => (
+                            {ventasFiltradas.map((boleta) => (
                                 <tr className={`hover:bg-slate-400/[0.04] ${boleta.tipoVenta === 'tac' ? 'bg-purple-500/5' : ''}`} key={boleta.id}>
                                     <td className="px-3 py-2">
                                         <p className="font-semibold text-slate-200">Venta {boleta.numeroVenta}</p>
@@ -643,17 +654,19 @@ export default function VentasTab() {
                             ))}
                         </tbody>
                     </table>
-                    {ventasFiltradas.length === 0 ? (
+                    {ventasFiltradas.length === 0 && (
                         <p className="border-t border-slate-400/10 px-4 py-6 text-center text-sm text-slate-500">
                                 No hay boletas que coincidan con estos filtros.
                         </p>
-                    ) : ventasVisibles < ventasFiltradas.length && (
-                        <div className="flex justify-center border-t border-slate-400/10 py-3">
-                            <button className="rounded-md border border-[var(--primary)] bg-[var(--primary)] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]" onClick={() => setVentasVisibles((actual) => actual + 4)} type="button">
-                                Cargar más boletas (+{Math.min(4, ventasFiltradas.length - ventasVisibles)})
-                            </button>
-                        </div>
                     )}
+                    <PaginationControls
+                        page={pagina}
+                        limit={limite}
+                        total={paginaVentas.total}
+                        totalPages={paginaVentas.totalPages}
+                        onPageChange={setPagina}
+                        onLimitChange={(nuevoLimite) => { setLimite(nuevoLimite); setPagina(1); }}
+                    />
                 </div>
             )}
 

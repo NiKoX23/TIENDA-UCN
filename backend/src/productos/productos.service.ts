@@ -5,10 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Raw, Repository } from 'typeorm';
 import { Categoria } from './categoria.entity';
 import { Producto } from './producto.entity';
 import { VarianteProducto } from './variante-producto.entity';
+import { paginate } from '../common/pagination';
 import {
   ActualizarProductoDto,
   ActualizarVarianteDto,
@@ -88,6 +89,20 @@ export class ProductosService {
     }));
   }
 
+  async crearCategoria(nombre: string) {
+    const nombreNormalizado = nombre.toLocaleLowerCase('es-CL');
+    return this.categoriaRepository.manager.transaction(async (manager) => {
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`categoria:${nombreNormalizado}`]);
+      const categorias = manager.getRepository(Categoria);
+      const existente = await categorias.existsBy({
+        nombre: Raw((column) => `LOWER(${column}) = :nombre`, { nombre: nombreNormalizado }),
+      });
+      if (existente) throw new ConflictException('Ya existe una categoría con ese nombre.');
+      const categoria = await categorias.save(categorias.create({ nombre }));
+      return { idCategoria: categoria.idCategoria, nombre: categoria.nombre };
+    });
+  }
+
   async listarInventario(): Promise<ItemInventario[]> {
     const ventasPorVariante: Array<{ id_variante: string; vendidas: string }> =
       await this.productoRepository.manager.query(
@@ -151,6 +166,47 @@ export class ProductosService {
     }
 
     return items;
+  }
+
+  async listarInventarioPaginado(
+    page?: string,
+    limit?: string,
+    search = '',
+    categoria = '',
+    estado = '',
+  ) {
+    const items = await this.listarInventario();
+    const grupos = new Map<string, ItemInventario[]>();
+    for (const item of items) {
+      const variantes = grupos.get(item.codigoProducto) ?? [];
+      variantes.push(item);
+      grupos.set(item.codigoProducto, variantes);
+    }
+    const termino = search.trim().toLocaleLowerCase('es-CL');
+    const filtrados = [...grupos.values()].filter((variantes) => {
+      const producto = variantes[0];
+      const stock = variantes.reduce((total, item) => total + item.stock, 0);
+      const grupoEstado = variantes.every((item) => item.stock === 0)
+        ? 'AGOTADO'
+        : variantes.some((item) => item.stock > 0 && item.estado === 'CRITICO')
+          ? 'CRITICO'
+          : variantes.some((item) => item.estado === 'BAJO')
+            ? 'BAJO'
+            : variantes.every((item) => item.estado === 'ALTO')
+              ? 'ALTO'
+              : 'NORMAL';
+      const coincideTexto = !termino || `${producto.nombre} ${variantes.map((item) => item.sku).join(' ')}`
+        .toLocaleLowerCase('es-CL').includes(termino);
+      return coincideTexto && (!categoria || producto.categoria === categoria)
+        && (!estado || grupoEstado === estado);
+    });
+    const pagina = paginate(filtrados, page, limit);
+    const resumen = {
+      stockTotal: items.reduce((total, item) => total + item.stock, 0),
+      valorInventario: items.reduce((total, item) => total + item.costoAdquisicion * item.stock, 0),
+      variantesCriticas: items.filter((item) => item.stock > 0 && item.estado === 'CRITICO').length,
+    };
+    return { ...pagina, items: pagina.items.flat(), summary: resumen };
   }
 
   async ajustarStock(sku: string, stock: number) {
@@ -218,8 +274,10 @@ export class ProductosService {
       throw new ConflictException(`Ya existe una variante con SKU ${sku}`);
     }
 
-    const producto = await this.productoRepository.save(
-      this.productoRepository.create({
+    return this.productoRepository.manager.transaction(async (manager) => {
+      const productos = manager.getRepository(Producto);
+      const variantes = manager.getRepository(VarianteProducto);
+      const producto = await productos.save(productos.create({
         codigoProducto,
         categoria,
         nombre: dto.nombre.trim(),
@@ -230,21 +288,19 @@ export class ProductosService {
         precioTac: dto.precioTac ?? null,
         imagenUrl: dto.imagenUrl?.trim() || null,
         activo: dto.activo ?? true,
-      }),
-    );
+      }));
 
-    await this.varianteRepository.save(
-      this.varianteRepository.create({
+      await variantes.save(variantes.create({
         producto,
         talla: dto.variante.talla.trim() || 'unica',
         color: dto.variante.color?.trim() || null,
         sku,
         stock: dto.variante.stock,
         stockMinimo: dto.variante.stockMinimo,
-      }),
-    );
+      }));
 
-    return { codigoProducto: producto.codigoProducto, nombre: producto.nombre };
+      return { codigoProducto: producto.codigoProducto, nombre: producto.nombre };
+    });
   }
 
   async actualizarProducto(codigoProducto: string, dto: ActualizarProductoDto) {

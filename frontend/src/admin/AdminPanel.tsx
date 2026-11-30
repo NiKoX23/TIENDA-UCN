@@ -3,13 +3,16 @@ import axios from 'axios';
 import type { Usuario } from '../services/auth.service';
 import BackToStore from '../components/BackToStore';
 import { BrandBlocks } from '../components/brand/BrandFigures';
-import { listarUsuarios, cambiarRol, eliminarUsuario, type AdminUsuario } from '../services/admin.service';
+import { listarUsuariosPagina, cambiarRol, eliminarUsuario, type AdminUsuario } from '../services/admin.service';
+import PaginationControls from '../components/PaginationControls';
+import type { PaginatedResponse } from '../services/pagination';
 import InventarioTab from './InventarioTab';
 import DashboardTab from './DashboardTab';
 import VentasTab from './VentasTab';
 import ControlTacTab from './ControlTacTab';
 import { exportarTodo, exportarUsuarios } from '../services/export.service';
 import ReservasPanel from '../reservas/ReservasPanel';
+import PrecargarUsuarioModal from './PrecargarUsuarioModal';
 
 interface AdminPanelProps {
     tema: 'dark' | 'light';
@@ -67,12 +70,16 @@ function mensajeError(e: unknown): string {
 export default function AdminPanel({ tema, onToggleTema, usuario }: AdminPanelProps) {
     const [tab, setTab] = useState<TabId>('inicio');
     const [usuarios, setUsuarios] = useState<AdminUsuario[]>([]);
+    const [paginaUsuarios, setPaginaUsuarios] = useState<PaginatedResponse<AdminUsuario>>({ items: [], page: 1, limit: 10, total: 0, totalPages: 1 });
+    const [paginaUsuario, setPaginaUsuario] = useState(1);
+    const [limiteUsuarios, setLimiteUsuarios] = useState(10);
     const [cargando, setCargando] = useState(true);
     const [error, setError] = useState('');
     const [exito, setExito] = useState('');
     const [cambiandoUid, setCambiandoUid] = useState<number | null>(null);
     const [exportandoTodo, setExportandoTodo] = useState(false);
     const [exportandoUsuarios, setExportandoUsuarios] = useState(false);
+    const [precargaAbierta, setPrecargaAbierta] = useState(false);
 
     const manejarExportarTodo = async () => {
         try {
@@ -104,10 +111,12 @@ export default function AdminPanel({ tema, onToggleTema, usuario }: AdminPanelPr
 
     useEffect(() => {
         let activo = true;
-        listarUsuarios()
+        setCargando(true);
+        listarUsuariosPagina(paginaUsuario, limiteUsuarios)
             .then((datos) => {
                 if (!activo) return;
-                setUsuarios(datos);
+                setPaginaUsuarios(datos);
+                setUsuarios(datos.items);
             })
             .catch(() => {
                 if (activo) setError('No se pudo cargar la lista de usuarios. Revisa tu conexión.');
@@ -118,7 +127,7 @@ export default function AdminPanel({ tema, onToggleTema, usuario }: AdminPanelPr
         return () => {
             activo = false;
         };
-    }, []);
+    }, [paginaUsuario, limiteUsuarios]);
 
     const alternarRol = async (target: AdminUsuario) => {
         try {
@@ -144,6 +153,10 @@ export default function AdminPanel({ tema, onToggleTema, usuario }: AdminPanelPr
             setCambiandoUid(target.uid);
             await eliminarUsuario(target.uid);
             setUsuarios((actuales) => actuales.filter((u) => u.uid !== target.uid));
+            const total = Math.max(0, paginaUsuarios.total - 1);
+            const totalPages = Math.max(1, Math.ceil(total / limiteUsuarios));
+            setPaginaUsuarios((actual) => ({ ...actual, total, totalPages }));
+            if (paginaUsuario > totalPages) setPaginaUsuario(totalPages);
         } catch {
             setError(`No se pudo eliminar a ${target.nombre}.`);
         } finally {
@@ -213,7 +226,10 @@ export default function AdminPanel({ tema, onToggleTema, usuario }: AdminPanelPr
 
                         {tab === 'usuarios' && (
                             <>
-                                <div className="mt-6 flex justify-end">
+                                <div className="mt-6 flex flex-wrap justify-end gap-2">
+                                    <button type="button" className="vcm-btn vcm-btn--primary vcm-btn--sm" onClick={() => setPrecargaAbierta(true)}>
+                                        Precargar usuario
+                                    </button>
                                     <button
                                         type="button"
                                         className="vcm-btn vcm-btn--surface vcm-btn--sm"
@@ -223,6 +239,18 @@ export default function AdminPanel({ tema, onToggleTema, usuario }: AdminPanelPr
                                         {exportandoUsuarios ? 'Exportando...' : 'Exportar Excel'}
                                     </button>
                                 </div>
+                                {precargaAbierta && (
+                                    <PrecargarUsuarioModal
+                                        onCerrar={() => setPrecargaAbierta(false)}
+                                        onGuardar={(resultado) => {
+                                            if (resultado.estado === 'actualizado') {
+                                                setUsuarios((actuales) => actuales.map((cuenta) =>
+                                                    cuenta.email.toLowerCase() === resultado.email ? { ...cuenta, esAdmin: resultado.esAdmin } : cuenta,
+                                                ));
+                                            }
+                                        }}
+                                    />
+                                )}
 
                                 {cargando ? (
                                     <div className="vcm-spinner mt-8">Cargando usuarios...</div>
@@ -285,6 +313,14 @@ export default function AdminPanel({ tema, onToggleTema, usuario }: AdminPanelPr
                                         {usuarios.length === 0 && (
                                             <p className="px-4 py-6 text-center text-sm text-[var(--text-soft)]">No hay usuarios registrados.</p>
                                         )}
+                                        <PaginationControls
+                                            page={paginaUsuario}
+                                            limit={limiteUsuarios}
+                                            total={paginaUsuarios.total}
+                                            totalPages={paginaUsuarios.totalPages}
+                                            onPageChange={setPaginaUsuario}
+                                            onLimitChange={(limit) => { setLimiteUsuarios(limit); setPaginaUsuario(1); }}
+                                        />
                                     </div>
                                 )}
                             </>

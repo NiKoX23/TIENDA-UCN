@@ -20,7 +20,7 @@ Aplicación web para la venta y reserva de productos oficiales de la Universidad
 - `postgres`: base de datos PostgreSQL.
 - `nginx`: punto de entrada para la aplicación, la API y el servicio de análisis.
 
-Los servicios se coordinan mediante Podman Compose. La aplicación queda disponible en `http://localhost`.
+En desarrollo local los servicios se pueden coordinar mediante Podman Compose. En producción, si se crean como servicios separados en Dokploy, configura cada servicio con su propio contexto de construcción, variables y red privada compartida. Expón públicamente solo el punto de entrada web; PostgreSQL y analítica deben permanecer internos.
 
 ## Requisitos
 
@@ -29,7 +29,11 @@ Los servicios se coordinan mediante Podman Compose. La aplicación queda disponi
 
 ## Configuración
 
-El archivo `.env` debe definir:
+Para ejecución local con Compose, copia `.env.example` a `.env` y reemplaza los valores de ejemplo. Esa plantilla usa HTTP local y no sirve como configuración de producción. En Dokploy, crea las variables en el servicio correspondiente y usa secretos reales fuera del repositorio.
+
+```bash
+cp .env.example .env
+```
 
 | Variable | Uso |
 | --- | --- |
@@ -38,34 +42,66 @@ El archivo `.env` debe definir:
 | `DB_PASSWORD` | Contraseña de PostgreSQL |
 | `JWT_SECRET` | Clave usada para firmar las sesiones |
 | `CORS_ORIGIN` | Origen autorizado para las solicitudes del backend |
+| `NODE_ENV` | Usa `production` en el backend desplegado |
+| `COOKIE_SECURE` | Usa `true` en producción con HTTPS |
+| `FRONTEND_URL` | URL pública del frontend; se usa en el retorno de Google OAuth |
+| `GOOGLE_CALLBACK_URL` | URL pública del callback OAuth del backend, si habilitas Google |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Credenciales OAuth de Google, si habilitas Google |
+| `ADMIN_EMAILS` | Correos que deben recibir rol de administrador |
+| `ANALITICA_URL` | URL interna del servicio `analitica` accesible desde el backend |
+| `BACKEND_PORT` | Puerto interno del backend (por defecto `3000`) |
 
-`DB_PORT` usa `5432` por defecto y `BACKEND_PORT` usa `3000`. Para habilitar el inicio de sesión con Google, se deben definir también `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`.
+`DB_PORT` usa `5432` por defecto y `BACKEND_PORT` usa `3000`. En Dokploy, `DB_HOST` debe apuntar al nombre DNS interno del servicio PostgreSQL. `COOKIE_SECURE` se activa en las cookies de sesión; además, el backend fuerza `Secure` cuando `NODE_ENV=production`. Para habilitar Google, define sus credenciales y usa como callback público `https://<dominio>/api/auth/google/callback` si el router elimina el prefijo `/api` antes de enviar la petición al backend.
 
 No se deben guardar credenciales reales en el repositorio.
 
 ## Base de datos
 
-Al crear una base de datos nueva, el servicio de PostgreSQL carga `docs/DB.sql` y `docs/catalogo.sql`. Estos scripts de inicialización se ejecutan cuando el volumen de datos está vacío; no se vuelven a aplicar automáticamente sobre una base existente.
+`docs/DB.sql` es un esquema inicial reconstruido desde las entidades actuales y el esquema de reservas; no es un respaldo ni una copia exacta de una base histórica. `docs/catalogo.sql` agrega y actualiza el catálogo inicial. Ambos archivos sirven para inicializar una base nueva; el proceso Compose los ejecuta automáticamente solo cuando el volumen de PostgreSQL está vacío. Para una base creada manualmente en Dokploy, ejecútalos en ese orden antes de conectar el backend. No los vuelvas a ejecutar sobre una base con datos sin respaldo y revisión.
 
-Para habilitar las reservas, hay que ejecutar una vez `backend/src/reservas/reserva-schema.sql` en la base de datos configurada. Las reservas descuentan las unidades disponibles; al cancelar una reserva pendiente o marcarla como vencida, el stock se devuelve.
+`backend/src/reservas/reserva-schema.sql` se conserva como migración idempotente para bases anteriores que todavía no tengan tablas de reservas. Las reservas descuentan las unidades disponibles; al cancelar una reserva pendiente o marcarla como vencida, el stock se devuelve.
 
-## Ejecución
+## Ejecución local con Compose
 
 Desde la raíz del repositorio:
 
 ```bash
-podman-compose -f podman-compose.yml up --build -d
+kiri compose -f podman-compose.yml up -d --build
 ```
 
 Para consultar los registros:
 
 ```bash
-podman-compose -f podman-compose.yml logs -f
+kiri compose -f podman-compose.yml logs -f
 ```
 
-La aplicación se sirve en `http://localhost`. Nginx enruta las solicitudes de `/api` al backend y las solicitudes de `/prediccion` al servicio de análisis.
+La aplicación se sirve en `http://localhost`. Nginx enruta las solicitudes de `/api` al backend y las solicitudes de `/prediccion` al servicio de análisis. Esta configuración es para ejecución local; el despliegue en Dokploy puede definir los servicios individualmente y debe configurar el enrutamiento público e interno allí.
+
+## Variables por servicio en Dokploy
+
+### Imágenes de productos con MinIO
+
+En el inventario de administración, el formulario **Nuevo producto** permite elegir o arrastrar una imagen JPG, PNG o WebP de hasta 5 MB. El backend guarda el archivo en MinIO y registra su URL en PostgreSQL. El bucket permanece privado y el catálogo obtiene las imágenes desde `/api/productos/imagenes/…`.
+
+- **Kiri / Compose:** incorpora las variables `MINIO_*` de `.env.example` en tu `.env` y usa un secreto propio. Compose construye MinIO Community a partir del código fuente, lo levanta en la red interna y conserva los archivos en el volumen `minio_data`. El backend crea el bucket al subir la primera imagen.
+- **Dokploy:** crea un servicio MinIO separado con contexto `minio` y su Dockerfile, en la misma red privada, con puerto interno `9000` y un volumen persistente en `/data`. Configura `MINIO_ROOT_USER` y `MINIO_ROOT_PASSWORD` en MinIO. Crea el bucket privado `productos` y asigna al backend credenciales propias con permisos `s3:GetObject`, `s3:PutObject` y `s3:DeleteObject` sobre `productos/*`.
+- **Backend en Dokploy:** configura `MINIO_ENDPOINT=http://<dns-interno-minio>:9000`, `MINIO_BUCKET=productos`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` y `MINIO_CREATE_BUCKET=false`. El proxy público debe aceptar al menos 6 MB en `POST /api/productos/admin/inventario/con-imagen` y mantener el enrutamiento existente de `/api/*`.
+
+- **PostgreSQL:** `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`; conserva su volumen persistente y no publiques el puerto en Internet.
+- **Backend:** `NODE_ENV=production`, `BACKEND_PORT=3000`, `DB_HOST`, `DB_PORT=5432`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `COOKIE_SECURE=true`, `CORS_ORIGIN`, `FRONTEND_URL`, `ANALITICA_URL` y `ADMIN_EMAILS`. Agrega `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `GOOGLE_CALLBACK_URL` solo si habilitas OAuth.
+- **Frontend:** no requiere variables adicionales si comparte dominio con el backend; su URL de API predeterminada es `/api`.
+- **Analítica:** `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`; mantenla en la red privada y permite acceso público solo si existe una necesidad concreta.
+- **Nginx (si se usa como entrada en Dokploy):** construye desde el contexto `nginx` con `nginx/Dockerfile`, puerto interno `80`, y conéctalo a una red privada donde sean resolubles los upstreams `frontend`, `backend` y `analitica` definidos en `nginx.conf`.
+
+Los nombres DNS internos dependen de cómo se creen y conecten los servicios en Dokploy. Configura `DB_HOST` y `ANALITICA_URL` con los nombres accesibles desde la red privada compartida. Al enrutar el mismo dominio, configura el proxy de Dokploy para servir el frontend en `/` y enviar `/api/*` al backend quitando el prefijo `/api`, porque Nest expone rutas como `/auth/login`. No hace falta publicar analítica: el backend la consulta por la red interna.
 
 ## Desarrollo y validación
+
+### Precarga de usuarios
+
+En **Admin → Usuarios → Precargar usuario**, indica el correo y el rol. Si la cuenta existe, el rol cambia inmediatamente. Si todavía no existe, se aplica al registrarse. Para una precarga de administrador con contraseña, copia y comparte en privado el código de un solo uso. Con Google se requiere el correo verificado.
+
+En una instalación nueva sin administradores y sin Google, configura el correo inicial en `ADMIN_EMAILS` y un secreto aleatorio de hasta 48 caracteres en `ADMIN_BOOTSTRAP_CODE`. Úsalo al registrar esa cuenta y retira el secreto del entorno cuando termine el alta. El backend crea la tabla `roles_pendientes` al iniciar. Si el usuario de PostgreSQL del backend carece de permisos de creación, aplica previamente la sentencia correspondiente de `docs/DB.sql`.
 
 El frontend y el backend se pueden ejecutar por separado desde sus directorios, después de instalar sus dependencias:
 

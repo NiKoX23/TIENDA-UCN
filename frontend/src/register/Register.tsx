@@ -4,12 +4,14 @@ import { register } from "../services/auth.service";
 import axios from "axios";
 import type { Usuario } from "../services/auth.service";
 import AuthShell from "../components/brand/AuthShell";
+import { mensajeErrorApi } from "../utils/mensajeErrorApi";
 
 export default function Register({ onAuthenticated }: { tema: "dark" | "light"; onAuthenticated: (usuario: Usuario) => void }) {
     const [nombre, setNombre] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [confirmarPassword, setConfirmarPassword] = useState("");
+    const [codigoActivacion, setCodigoActivacion] = useState("");
     const [error, setError] = useState("");
     const [mostrarPassword, setMostrarPassword] = useState(false);
     const [mostrarConfirmarPassword, setMostrarConfirmarPassword] = useState(false);
@@ -37,14 +39,14 @@ export default function Register({ onAuthenticated }: { tema: "dark" | "light"; 
         try {
             setError("");
             setCargando(true);
-            const usuario = await register(nombre, email, password);
+            const usuario = await register(nombre, email, password, codigoActivacion.trim() || undefined);
             onAuthenticated(usuario);
             navigate("/");
         } catch (err: unknown) {
             if (axios.isAxiosError(err) && err.response?.status === 409) {
                 setError("Ese correo ya está registrado");
             } else {
-                setError("No se pudo completar el registro");
+                setError(mensajeErrorApi(err, "No se pudo completar el registro"));
             }
         } finally {
             setCargando(false);
@@ -82,6 +84,14 @@ export default function Register({ onAuthenticated }: { tema: "dark" | "light"; 
                     </button>
                 </span>
             </label>
+
+            <details>
+                <summary className="cursor-pointer text-sm font-bold text-[var(--text-soft)]">Tengo un código de activación</summary>
+                <label className="vcm-auth-field mt-2">
+                    Código de activación
+                    <input className="vcm-input" type="text" autoComplete="off" spellCheck={false} maxLength={48} value={codigoActivacion} onChange={(e) => setCodigoActivacion(e.target.value)} />
+                </label>
+            </details>
 
             {error && <p className="vcm-alert" role="alert"><span aria-hidden="true">!</span> {error}</p>}
 

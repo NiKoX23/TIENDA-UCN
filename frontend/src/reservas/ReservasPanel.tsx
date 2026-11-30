@@ -4,11 +4,13 @@ import { mensajeErrorApi } from '../utils/mensajeErrorApi';
 import {
   cancelarMiReserva,
   cambiarEstadoReserva,
-  listarMisReservas,
-  listarTodasLasReservas,
+  listarReservasAdminPagina,
+  listarReservasPropiasPagina,
   type EstadoReserva,
   type Reserva,
 } from '../services/reservas.service';
+import PaginationControls from '../components/PaginationControls';
+import type { PaginatedResponse } from '../services/pagination';
 import ReservaDetalleModal from './ReservaDetalleModal';
 import ReservaModal from './ReservaModal';
 
@@ -107,6 +109,9 @@ export default function ReservasPanel({
   onIrTienda,
 }: ReservasPanelProps) {
   const [reservas, setReservas] = useState<Reserva[]>([]);
+  const [paginaReservas, setPaginaReservas] = useState<PaginatedResponse<Reserva>>({ items: [], page: 1, limit: 10, total: 0, totalPages: 1 });
+  const [pagina, setPagina] = useState(1);
+  const [limite, setLimite] = useState(10);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
   const [actualizandoId, setActualizandoId] = useState<number | null>(null);
@@ -118,10 +123,15 @@ export default function ReservasPanel({
 
   useEffect(() => {
     let activo = true;
-    const cargar = administrador ? listarTodasLasReservas : listarMisReservas;
-    cargar()
+    const cargar = administrador
+      ? listarReservasAdminPagina(pagina, limite, { search: busqueda, estado: filtroEstado === 'TODOS' ? '' : filtroEstado, orden: ordenFecha })
+      : listarReservasPropiasPagina(pagina, limite);
+    cargar
       .then((datos) => {
-        if (activo) setReservas(datos);
+        if (activo) {
+          setPaginaReservas(datos);
+          setReservas(datos.items);
+        }
       })
       .catch((e: unknown) => {
         if (activo) setError(mensajeErrorApi(e, 'No se pudieron cargar las reservas.'));
@@ -132,9 +142,10 @@ export default function ReservasPanel({
     return () => {
       activo = false;
     };
-  }, [administrador]);
+  }, [administrador, pagina, limite, busqueda, filtroEstado, ordenFecha]);
 
   const reservasVisibles = useMemo(() => {
+    if (administrador) return reservas;
     const consulta = busqueda.trim().toLocaleLowerCase('es-CL');
     return reservas
       .filter((reserva) => {
@@ -151,7 +162,7 @@ export default function ReservasPanel({
         if (orden !== 0) return ordenFecha === 'proxima' ? orden : -orden;
         return b.fechaCreacion.localeCompare(a.fechaCreacion);
       });
-  }, [reservas, busqueda, filtroEstado, ordenFecha]);
+  }, [administrador, reservas, busqueda, filtroEstado, ordenFecha]);
 
   const guardarEstado = async (reserva: Reserva, estado: EstadoReserva) => {
     try {
@@ -230,7 +241,7 @@ export default function ReservasPanel({
               className="vcm-input mt-1.5 min-h-11"
               type="search"
               value={busqueda}
-              onChange={(event) => setBusqueda(event.target.value)}
+              onChange={(event) => { setBusqueda(event.target.value); setPagina(1); }}
               placeholder="RES-... o correo"
             />
           </label>
@@ -242,6 +253,7 @@ export default function ReservasPanel({
               onChange={(event) => {
                 const estado = ESTADOS_RESERVA.find((opcion) => opcion === event.target.value);
                 setFiltroEstado(estado ?? 'TODOS');
+                setPagina(1);
               }}
             >
               <option value="TODOS">Todos los estados</option>
@@ -255,7 +267,7 @@ export default function ReservasPanel({
             <select
               className="vcm-input mt-1.5 min-h-11"
               value={ordenFecha}
-              onChange={(event) => setOrdenFecha(event.target.value === 'lejana' ? 'lejana' : 'proxima')}
+              onChange={(event) => { setOrdenFecha(event.target.value === 'lejana' ? 'lejana' : 'proxima'); setPagina(1); }}
             >
               <option value="proxima">Fecha más próxima</option>
               <option value="lejana">Fecha más lejana</option>
@@ -379,6 +391,12 @@ export default function ReservasPanel({
               </article>
             ))}
           </div>
+        </div>
+      )}
+
+      {!cargando && paginaReservas.total > 0 && (
+        <div className="mx-auto mt-3 max-w-6xl rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]">
+          <PaginationControls page={paginaReservas.page} limit={paginaReservas.limit} total={paginaReservas.total} totalPages={paginaReservas.totalPages} onPageChange={setPagina} onLimitChange={(nuevo) => { setPagina(1); setLimite(nuevo); }} />
         </div>
       )}
 

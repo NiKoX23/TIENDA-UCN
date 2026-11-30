@@ -1,4 +1,5 @@
 import { api } from './api';
+import type { PaginatedResponse } from './pagination';
 
 export type EstadoReserva =
   | 'PENDIENTE'
@@ -72,6 +73,16 @@ export async function cancelarMiReserva(idReserva: number): Promise<Reserva> {
 
 export async function listarTodasLasReservas(): Promise<Reserva[]> {
   const { data } = await api.get<Reserva[]>('/reservas/admin');
+  return data;
+}
+
+export async function listarReservasAdminPagina(page: number, limit: number, filters: { search?: string; estado?: string; orden?: string } = {}): Promise<PaginatedResponse<Reserva>> {
+  const { data } = await api.get<PaginatedResponse<Reserva>>('/reservas/admin/paginado', { params: { page, limit, ...filters } });
+  return data;
+}
+
+export async function listarReservasPropiasPagina(page: number, limit: number): Promise<PaginatedResponse<Reserva>> {
+  const { data } = await api.get<PaginatedResponse<Reserva>>('/reservas/mias/paginado', { params: { page, limit } });
   return data;
 }
 

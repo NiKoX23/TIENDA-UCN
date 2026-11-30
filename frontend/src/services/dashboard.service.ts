@@ -54,9 +54,22 @@ export interface ResumenDashboard {
     controlTac: ResumenControlTac;
     resumenPorProducto: ResumenProducto[];
     alertasStockBajo: AlertaStock[];
+    resumenPorProductoTotal: number;
+    alertasStockBajoTotal: number;
+    productoPage: number;
+    productoLimit: number;
+    productoTotalPages: number;
+    alertaPage: number;
+    alertaLimit: number;
+    alertaTotalPages: number;
 }
 
-export async function obtenerResumen(): Promise<ResumenDashboard> {
-    const { data } = await api.get<ResumenDashboard>('/dashboard/admin/resumen');
+export interface FiltrosResumenDashboard {
+    productoPage?: number; productoLimit?: number; productoSearch?: string; productoOrder?: string;
+    alertaPage?: number; alertaLimit?: number; alertaSearch?: string; alertaEstado?: string; alertaOrder?: string;
+}
+
+export async function obtenerResumen(params: FiltrosResumenDashboard = {}): Promise<ResumenDashboard> {
+    const { data } = await api.get<ResumenDashboard>('/dashboard/admin/resumen', { params });
     return data;
 }

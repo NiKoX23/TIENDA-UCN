@@ -8,6 +8,7 @@ import {
   Post,
   Req,
   UseGuards,
+  Query,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -35,6 +36,15 @@ export class ReservasController {
     return this.reservasService.listarPropias(request.user.uid);
   }
 
+  @Get('mias/paginado')
+  listarPropiasPaginado(
+    @Req() request: AuthenticatedRequest,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.reservasService.listarPropiasPaginado(request.user.uid, page, limit);
+  }
+
   @Patch(':idReserva/cancelar')
   cancelarPropia(
     @Req() request: AuthenticatedRequest,
@@ -47,6 +57,18 @@ export class ReservasController {
   @Roles('admin')
   listarTodas() {
     return this.reservasService.listarTodas();
+  }
+
+  @Get('admin/paginado')
+  @Roles('admin')
+  listarTodasPaginado(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+    @Query('estado') estado?: string,
+    @Query('orden') orden?: string,
+  ) {
+    return this.reservasService.listarTodasPaginado(page, limit, search, estado, orden);
   }
 
   @Patch('admin/:idReserva/estado')

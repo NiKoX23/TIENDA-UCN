@@ -1,4 +1,5 @@
 import { api } from './api';
+import type { PaginatedResponse } from './pagination';
 
 export type TipoVenta = 'normal' | 'tac';
 export type FirmaEstado = 'Firmado' | 'Pendiente' | 'Rechazado';
@@ -83,6 +84,11 @@ export async function listarRegistroVentas(): Promise<RegistroVentaItem[]> {
     return data;
 }
 
+export async function listarRegistroVentasPagina(page: number, limit: number, filters: { search?: string; tipo?: string; orden?: string } = {}): Promise<PaginatedResponse<RegistroVentaItem>> {
+    const { data } = await api.get<PaginatedResponse<RegistroVentaItem>>('/ventas/admin/registro/paginado', { params: { page, limit, ...filters } });
+    return data;
+}
+
 export async function registrarVenta(payload: PayloadRegistrarVenta): Promise<ResultadoRegistroVenta> {
     const { data } = await api.post<ResultadoRegistroVenta>('/ventas/admin/registro', payload);
     return data;
@@ -90,6 +96,11 @@ export async function registrarVenta(payload: PayloadRegistrarVenta): Promise<Re
 
 export async function listarDocumentosTac(): Promise<DocumentoTac[]> {
     const { data } = await api.get<DocumentoTac[]>('/ventas/admin/tac');
+    return data;
+}
+
+export async function listarDocumentosTacPagina(page: number, limit: number, filters: { search?: string; estado?: string; orden?: string } = {}): Promise<PaginatedResponse<DocumentoTac>> {
+    const { data } = await api.get<PaginatedResponse<DocumentoTac>>('/ventas/admin/tac/paginado', { params: { page, limit, ...filters } });
     return data;
 }
 

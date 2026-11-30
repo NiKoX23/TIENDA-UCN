@@ -14,6 +14,7 @@ import { Factura } from '../facturacion/factura.entity';
 import { Salida } from '../facturacion/salida.entity';
 import { VarianteProducto } from '../productos/variante-producto.entity';
 import { DocumentoTac } from './documento-tac.entity';
+import { paginate } from '../common/pagination';
 import {
   ActualizarDocumentoTacDto,
   CrearDocumentoTacDto,
@@ -363,6 +364,31 @@ export class VentasService implements OnModuleInit {
     });
   }
 
+  async listarRegistroVentasPaginado(page?: string, limit?: string, search = '', tipo = '', orden = 'fecha-desc') {
+    const ventas = await this.listarRegistroVentas();
+    const grupos = new Map<number, (typeof ventas)[number][]>();
+    for (const venta of ventas) {
+      const lineas = grupos.get(venta.idFactura) ?? [];
+      lineas.push(venta);
+      grupos.set(venta.idFactura, lineas);
+    }
+    const termino = search.trim().toLocaleLowerCase('es-CL');
+    const filtrados = [...grupos.values()].filter((lineas) => {
+      const primera = lineas[0];
+      const texto = `${primera.numeroDocumento} ${lineas.map((linea) => `${linea.producto} ${linea.sku} ${linea.talla} ${linea.color ?? ''}`).join(' ')}`.toLocaleLowerCase('es-CL');
+      return (!termino || texto.includes(termino)) && (!tipo || primera.tipoVenta === tipo);
+    }).sort((a, b) => {
+      const primeraA = a[0]; const primeraB = b[0];
+      if (orden === 'subtotal') return b.reduce((sum, line) => sum + line.subtotal, 0) - a.reduce((sum, line) => sum + line.subtotal, 0);
+      if (orden === 'cantidad') return b.reduce((sum, line) => sum + line.cantidad, 0) - a.reduce((sum, line) => sum + line.cantidad, 0);
+      if (orden === 'producto') return primeraA.producto.localeCompare(primeraB.producto, 'es-CL');
+      const fecha = new Date(primeraA.fecha).getTime() - new Date(primeraB.fecha).getTime();
+      return orden === 'fecha-asc' ? fecha : -fecha;
+    });
+    const pagina = paginate(filtrados, page, limit);
+    return { ...pagina, items: pagina.items.flat() };
+  }
+
   private async obtenerClienteRespaldo(
     repo: Repository<Cliente>,
   ): Promise<Cliente> {
@@ -533,6 +559,32 @@ export class VentasService implements OnModuleInit {
       estado: estadoTac(d.firmaComprador, d.firmaVendedor),
       tieneVenta: idsVinculados.has(d.idTac),
     }));
+  }
+
+  async listarDocumentosTacPaginado(page?: string, limit?: string, search = '', estado = '', orden = 'fecha-desc') {
+    const documentos = await this.listarDocumentosTac();
+    const termino = search.trim().toLocaleLowerCase('es-CL');
+    const filtrados = documentos.filter((documento) => {
+      const texto = `${documento.nTac} ${documento.producto} ${documento.codigoProducto} ${documento.sku} ${documento.talla} ${documento.color ?? ''} ${documento.responsable ?? ''}`.toLocaleLowerCase('es-CL');
+      return (!termino || texto.includes(termino)) && (!estado || estado === 'todos' || documento.estado === estado);
+    }).sort((a, b) => {
+      if (orden === 'total') return b.total - a.total;
+      if (orden === 'producto') return a.producto.localeCompare(b.producto, 'es-CL');
+      const fecha = new Date(a.fecha).getTime() - new Date(b.fecha).getTime();
+      return orden === 'fecha-asc' ? fecha : -fecha;
+    });
+    const pagina = paginate(filtrados, page, limit);
+    const resumen = documentos.reduce(
+      (acc, documento) => {
+        acc.monto += documento.total;
+        if (documento.estado === 'Aprobado') acc.aprobados += 1;
+        if (documento.estado === 'Pendiente') acc.pendientes += 1;
+        if (documento.estado === 'Rechazado') acc.rechazados += 1;
+        return acc;
+      },
+      { monto: 0, aprobados: 0, pendientes: 0, rechazados: 0 },
+    );
+    return { ...pagina, summary: resumen };
   }
 
   async crearDocumentoTac(dto: CrearDocumentoTacDto) {

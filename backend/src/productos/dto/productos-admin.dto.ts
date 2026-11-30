@@ -1,13 +1,24 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
+  IsDefined,
   IsInt,
   IsOptional,
+  IsObject,
   IsString,
   MaxLength,
   Min,
+  MinLength,
   ValidateNested,
 } from 'class-validator';
+
+export class CrearCategoriaDto {
+  @Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(50)
+  nombre!: string;
+}
 
 export class VarianteDto {
   @IsString()
@@ -83,6 +94,8 @@ export class CrearProductoDto {
   @IsBoolean()
   activo?: boolean;
 
+  @IsDefined()
+  @IsObject()
   @ValidateNested()
   @Type(() => VarianteDto)
   variante!: VarianteDto;
