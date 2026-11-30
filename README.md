@@ -66,17 +66,16 @@ podman compose logs --tail=100 backend
 Desde la raíz del repositorio:
 
 ```bash
-podman-compose -f podman-compose.yml up --build -d
+podman compose -f podman-compose.yml up --build -d
 ```
 
 Para consultar los registros:
 
 ```bash
-podman-compose -f podman-compose.yml logs -f
+podman compose -f podman-compose.yml logs -f
 ```
 
 La aplicación se sirve en `http://localhost`. Nginx enruta las solicitudes de `/api` al backend y las solicitudes de `/prediccion` al servicio de análisis.
-
 ## Desarrollo y validación
 
 El frontend y el backend se pueden ejecutar por separado desde sus directorios, después de instalar sus dependencias:
@@ -106,4 +105,25 @@ Para compilar y ejecutar las pruebas unitarias del backend:
 cd backend
 npm run build
 npm test
+```
+
+
+### Comandos Podman Compose en PowerShell
+
+En la raíz del proyecto, instala el módulo una vez en el entorno virtual:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install podman-compose
+```
+
+Reconstruye e inicia la aplicación en segundo plano:
+
+```powershell
+python -m podman_compose up --build -d
+```
+
+Detén la aplicación y elimina sus volúmenes (esto borra los datos de PostgreSQL):
+
+```powershell
+python -m podman_compose down -v
 ```

@@ -33,9 +33,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
   async validate(payload: {
     sub: number;
-    email: string;
-    nombre?: string;
-    esAdmin: boolean;
+    email?: string;
+    emailVerificadoGoogle?: boolean;
   }) {
     const usuario = await this.usuarioRepository.findOne({
       where: { uid: payload.sub },
@@ -47,22 +46,20 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         select: { idVendedor: true },
       }),
     );
+    const email = payload.email?.trim().toLowerCase();
+    const emailsAdmin = (this.config.get<string>('ADMIN_EMAILS', '') ?? '')
+      .split(',')
+      .map((valor) => valor.trim().toLowerCase())
+      .filter(Boolean);
 
     return {
       uid: usuario.uid,
       nombre: usuario.nombre,
-      email: usuario.email,
-      esAdmin:
-        usuario.esAdmin ||
-        this.obtenerEmailsAdmin().includes(usuario.email.trim().toLowerCase()),
+      email: email || usuario.email,
+      esAdmin: Boolean(
+        payload.emailVerificadoGoogle && email && emailsAdmin.includes(email),
+      ),
       esVendedor,
     };
-  }
-
-  private obtenerEmailsAdmin(): string[] {
-    return (this.config.get<string>('ADMIN_EMAILS', '') ?? '')
-      .split(',')
-      .map((email) => email.trim().toLowerCase())
-      .filter(Boolean);
   }
 }

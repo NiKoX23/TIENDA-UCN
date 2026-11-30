@@ -5,6 +5,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query, Request
 import psycopg
 from psycopg.rows import dict_row
+from analytics import _authorized
 from analytics import ingresos as analytics_ingresos
 from analytics import prediccion as analytics_prediccion
 from analytics import resumen as analytics_resumen
@@ -197,7 +198,8 @@ def estado():
 
 
 @app.get("/resumen")
-def resumen():
+def resumen(request: Request):
+    _authorized(request)
     try:
         productos, variantes, ventas, tac = _leer_datos()
     except (psycopg.Error, RuntimeError, ValueError) as exc:
@@ -271,7 +273,8 @@ def resumen():
 
 
 @app.get("/registro-ventas")
-def registro_ventas():
+def registro_ventas(request: Request):
+    _authorized(request)
     try:
         _, _, ventas, _ = _leer_datos()
         return [
@@ -301,8 +304,6 @@ def analytics_ingresos_endpoint(
     categoria: str | None = Query(default=None, max_length=50),
     producto_id: str | None = Query(default=None, max_length=15),
 ):
-    from analytics import _authorized
-
     _authorized(request)
     return analytics_ingresos(meses_hist, categoria, producto_id)
 
@@ -314,8 +315,6 @@ def analytics_prediccion_endpoint(
     categoria: str | None = Query(default=None, max_length=50),
     producto_id: str | None = Query(default=None, max_length=15),
 ):
-    from analytics import _authorized
-
     _authorized(request)
     return analytics_prediccion(meses, categoria, producto_id)
 
@@ -327,7 +326,5 @@ def analytics_resumen_endpoint(
     categoria: str | None = Query(default=None, max_length=50),
     producto_id: str | None = Query(default=None, max_length=15),
 ):
-    from analytics import _authorized
-
     _authorized(request)
     return analytics_resumen(meses, categoria, producto_id)

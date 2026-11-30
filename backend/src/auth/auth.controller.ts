@@ -34,13 +34,17 @@ type AuthRequest = Request & {
   };
 };
 type GoogleAuthRequest = Request & {
-  user: { googleId: string; nombre: string; email: string };
+  user: {
+    googleId: string;
+    nombre: string;
+    email: string;
+    emailVerificado: boolean;
+  };
 };
 
 const COOKIE_OPTIONS = {
   httpOnly: true,
   sameSite: 'lax' as const,
-  secure: false,
   path: '/',
   maxAge: 24 * 60 * 60 * 1000,
 };
@@ -52,13 +56,24 @@ export class AuthController {
     private config: ConfigService,
   ) {}
 
+  private cookieOptions() {
+    return {
+      ...COOKIE_OPTIONS,
+      secure:
+        this.config
+          .get<string>('COOKIE_SECURE', 'false')
+          .trim()
+          .toLowerCase() === 'true',
+    };
+  }
+
   @Post('register')
   async register(
     @Body() dto: RegisterDto,
     @Res({ passthrough: true }) res: Response,
   ) {
     const { access_token, usuario } = await this.authService.register(dto);
-    res.cookie('access_token', access_token, COOKIE_OPTIONS);
+    res.cookie('access_token', access_token, this.cookieOptions());
     return { usuario };
   }
 
@@ -68,7 +83,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const { access_token, usuario } = await this.authService.login(dto);
-    res.cookie('access_token', access_token, COOKIE_OPTIONS);
+    res.cookie('access_token', access_token, this.cookieOptions());
     return { usuario };
   }
 
@@ -95,7 +110,7 @@ export class AuthController {
       req.user.uid,
       dto,
     );
-    res.cookie('access_token', access_token, COOKIE_OPTIONS);
+    res.cookie('access_token', access_token, this.cookieOptions());
     return { usuario };
   }
 
@@ -107,7 +122,7 @@ export class AuthController {
   @UseGuards(GoogleAuthGuard)
   async callbackGoogle(@Req() req: GoogleAuthRequest, @Res() res: Response) {
     const { access_token } = await this.authService.loginConGoogle(req.user);
-    res.cookie('access_token', access_token, COOKIE_OPTIONS);
+    res.cookie('access_token', access_token, this.cookieOptions());
     res.redirect(this.config.getOrThrow<string>('FRONTEND_URL'));
   }
 

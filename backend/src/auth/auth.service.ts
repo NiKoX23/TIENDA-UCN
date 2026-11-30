@@ -5,7 +5,6 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, ILike, In, Repository } from 'typeorm';
@@ -26,7 +25,7 @@ import {
 } from '../common/paginacion';
 
 @Injectable()
-export class AuthService implements OnModuleInit {
+export class AuthService {
   constructor(
     @InjectRepository(Usuario)
     private usuarioRepository: Repository<Usuario>,
@@ -36,10 +35,6 @@ export class AuthService implements OnModuleInit {
     private config: ConfigService,
     private dataSource: DataSource,
   ) {}
-
-  async onModuleInit() {
-    await this.aplicarAdminsAutomaticos();
-  }
 
   async register(dto: RegisterDto) {
     const email = this.normalizarEmail(dto.email);
@@ -52,13 +47,12 @@ export class AuthService implements OnModuleInit {
     }
 
     const passwordHash = await bcrypt.hash(dto.password, 10);
-    const emailsAdmin = this.obtenerEmailsAdmin();
 
     const usuario = this.usuarioRepository.create({
       nombre: dto.nombre,
       email,
       passwordHash,
-      esAdmin: emailsAdmin.includes(email),
+      esAdmin: false,
     });
 
     await this.usuarioRepository.save(usuario);
@@ -113,7 +107,14 @@ export class AuthService implements OnModuleInit {
     googleId: string;
     nombre: string;
     email: string;
+    emailVerificado: boolean;
   }) {
+    if (!usuarioGoogle.emailVerificado) {
+      throw new UnauthorizedException(
+        'Se requiere un correo de Google verificado',
+      );
+    }
+
     const email = this.normalizarEmail(usuarioGoogle.email);
     let usuario = await this.usuarioRepository.findOne({
       where: { googleId: usuarioGoogle.googleId },
@@ -132,16 +133,18 @@ export class AuthService implements OnModuleInit {
         googleId: usuarioGoogle.googleId,
         proveedorAuth: 'google',
         passwordHash: null,
-        esAdmin: this.obtenerEmailsAdmin().includes(email),
+        esAdmin: false,
       });
       await this.usuarioRepository.save(usuario);
-    } else if (!usuario.googleId) {
-      usuario.googleId = usuarioGoogle.googleId;
-      usuario.proveedorAuth = 'google';
-      await this.usuarioRepository.save(usuario);
+    } else {
+      if (!usuario.googleId) {
+        usuario.googleId = usuarioGoogle.googleId;
+        usuario.proveedorAuth = 'google';
+        await this.usuarioRepository.save(usuario);
+      }
     }
 
-    return this.generarToken(usuario);
+    return this.generarToken(usuario, email);
   }
 
   private obtenerEmailsAdmin(): string[] {
@@ -152,30 +155,21 @@ export class AuthService implements OnModuleInit {
       .filter(Boolean);
   }
 
-  private async aplicarAdminsAutomaticos() {
-    const emails = this.obtenerEmailsAdmin();
-    if (!emails.length) return;
-
-    for (const email of emails) {
-      const usuario = await this.usuarioRepository.findOne({
-        where: { email: ILike(email) },
-      });
-      if (usuario && !usuario.esAdmin) {
-        usuario.esAdmin = true;
-        await this.usuarioRepository.save(usuario);
-      }
-    }
-  }
-
   private aUsuarioPublico({
     uid,
     nombre,
     email,
     proveedorAuth,
-    esAdmin,
     fechaRegistro,
   }: Usuario) {
-    return { uid, nombre, email, proveedorAuth, esAdmin, fechaRegistro };
+    return {
+      uid,
+      nombre,
+      email,
+      proveedorAuth,
+      esAdmin: this.obtenerEmailsAdmin().includes(this.normalizarEmail(email)),
+      fechaRegistro,
+    };
   }
 
   private async aUsuariosPublicos(usuarios: Usuario[]) {
@@ -219,9 +213,20 @@ export class AuthService implements OnModuleInit {
       });
     }
     if (query.rol) {
-      consulta.andWhere('u.esAdmin = :esAdmin', {
-        esAdmin: query.rol === 'admin',
-      });
+      const emailsAdmin = this.obtenerEmailsAdmin();
+      if (query.rol === 'admin') {
+        if (emailsAdmin.length === 0) {
+          consulta.andWhere('1 = 0');
+        } else {
+          consulta.andWhere('LOWER(u.email) IN (:...emailsAdmin)', {
+            emailsAdmin,
+          });
+        }
+      } else if (emailsAdmin.length > 0) {
+        consulta.andWhere('LOWER(u.email) NOT IN (:...emailsAdmin)', {
+          emailsAdmin,
+        });
+      }
     }
     const [usuarios, total] = await consulta
       .orderBy('u.fechaRegistro', 'ASC')
@@ -258,6 +263,11 @@ export class AuthService implements OnModuleInit {
       const esAdminConfigurado = this.obtenerEmailsAdmin().includes(
         this.normalizarEmail(usuario.email),
       );
+      if (role === 'admin' && !esAdminConfigurado) {
+        throw new ForbiddenException(
+          'Los administradores deben estar definidos en ADMIN_EMAILS',
+        );
+      }
       if (esAdminConfigurado && role !== 'admin') {
         throw new ForbiddenException(
           'No puedes quitar el rol del administrador configurado',
@@ -284,13 +294,13 @@ export class AuthService implements OnModuleInit {
         await vendedores.delete({ idVendedor: vendedor.idVendedor });
       }
 
-      usuario.esAdmin = role === 'admin';
+      usuario.esAdmin = false;
       await usuarios.save(usuario);
 
       return {
         uid: usuario.uid,
         role,
-        esAdmin: usuario.esAdmin,
+        esAdmin: esAdminConfigurado,
         esVendedor: role === 'vendedor',
       };
     });
@@ -308,15 +318,12 @@ export class AuthService implements OnModuleInit {
       throw new NotFoundException('Usuario no encontrado');
     }
 
-    if (usuario.esAdmin) {
-      const cantidadAdmins = await this.usuarioRepository.countBy({
-        esAdmin: true,
-      });
-      if (cantidadAdmins <= 1) {
-        throw new ForbiddenException(
-          'No puedes eliminar al único administrador',
-        );
-      }
+    if (
+      this.obtenerEmailsAdmin().includes(this.normalizarEmail(usuario.email))
+    ) {
+      throw new ForbiddenException(
+        'Quita el correo de ADMIN_EMAILS antes de eliminar este usuario',
+      );
     }
 
     await this.usuarioRepository.manager.transaction(async (manager) => {
@@ -334,18 +341,28 @@ export class AuthService implements OnModuleInit {
     return { uid: usuarioUid, eliminado: true };
   }
 
-  private async generarToken(usuario: Usuario) {
+  private async generarToken(
+    usuario: Usuario,
+    correoGoogleVerificado?: string,
+  ) {
     const esVendedor = Boolean(
       await this.vendedorRepository.findOne({
         where: { usuario: { uid: usuario.uid } },
         select: { idVendedor: true },
       }),
     );
+    const email = correoGoogleVerificado
+      ? this.normalizarEmail(correoGoogleVerificado)
+      : usuario.email;
+    const esAdmin =
+      Boolean(correoGoogleVerificado) &&
+      this.obtenerEmailsAdmin().includes(email.toLowerCase());
     const payload = {
       sub: usuario.uid,
-      email: usuario.email,
+      email,
       nombre: usuario.nombre,
-      esAdmin: usuario.esAdmin,
+      esAdmin,
+      emailVerificadoGoogle: Boolean(correoGoogleVerificado),
       esVendedor,
     };
 
@@ -354,8 +371,8 @@ export class AuthService implements OnModuleInit {
       usuario: {
         uid: usuario.uid,
         nombre: usuario.nombre,
-        email: usuario.email,
-        esAdmin: usuario.esAdmin,
+        email,
+        esAdmin,
         esVendedor,
       },
     };

@@ -15,18 +15,19 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
   }
 
   validate(accessToken: string, refreshToken: string, profile: Profile) {
-    const email = profile.emails?.[0]?.value;
+    const emailVerificado = profile.emails?.find((email) => email.verified);
 
-    if (!email) {
+    if (!emailVerificado) {
       throw new UnauthorizedException(
-        'No se pudo obtener el correo electrónico del perfil de Google',
+        'No se pudo obtener un correo verificado del perfil de Google',
       );
     }
 
     return {
       googleId: profile.id,
       nombre: profile.displayName,
-      email,
+      email: emailVerificado.value,
+      emailVerificado: true,
     };
   }
 }

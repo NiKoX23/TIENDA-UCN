@@ -1,0 +1,24 @@
+services:
+  backend:
+    environment:
+      NODE_ENV: production
+      COOKIE_SECURE: "true"
+
+  nginx:
+    ports:
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro
+      - letsencrypt:/etc/letsencrypt:ro
+
+  certbot:
+    image: docker.io/certbot/certbot:latest
+    profiles:
+      - certbot
+    ports:
+      - "80:80"
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+
+volumes:
+  letsencrypt:

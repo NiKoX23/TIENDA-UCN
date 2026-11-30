@@ -4,6 +4,15 @@ import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
+  if (
+    process.env.NODE_ENV === 'production' &&
+    process.env.COOKIE_SECURE?.trim().toLowerCase() !== 'true'
+  ) {
+    throw new Error(
+      'COOKIE_SECURE=true es obligatorio cuando NODE_ENV=production',
+    );
+  }
+
   const app = await NestFactory.create(AppModule);
 
   app.useGlobalPipes(new ValidationPipe({ transform: true }));

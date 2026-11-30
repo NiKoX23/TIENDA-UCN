@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, Repository } from 'typeorm';
 import { JwtService } from '@nestjs/jwt';
@@ -140,5 +140,131 @@ describe('AuthService cambiarRolAdmin', () => {
 
     expect(transaction.mock.calls).toHaveLength(1);
     expect(usuarioRepository.save).not.toHaveBeenCalled();
+  });
+
+  it('impide asignar administrador a un correo ajeno a ADMIN_EMAILS', async () => {
+    const usuario = usuarioBase();
+    const { service, transaction, usuarioRepository } = crearServicio(
+      usuario,
+      null,
+    );
+
+    await expect(
+      service.cambiarRolAdmin(1, usuario.uid, 'admin'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(usuarioRepository.save).not.toHaveBeenCalled();
+  });
+});
+
+describe('AuthService asignación del rol administrador', () => {
+  it('no asigna administrador durante el registro aunque el correo esté configurado', async () => {
+    const usuarioRepository = {
+      findOne: jest.fn(() => Promise.resolve(null)),
+      create: jest.fn((datos: Partial<Usuario>) => ({
+        uid: 15,
+        ...datos,
+      })),
+      save: jest.fn((usuario: Usuario) => Promise.resolve(usuario)),
+    };
+    const vendedorRepository = {
+      findOne: jest.fn(() => Promise.resolve(null)),
+    };
+    const jwtService = { sign: jest.fn(() => 'token') };
+    const config = {
+      get: jest.fn((_key: string, fallback: string) =>
+        _key === 'ADMIN_EMAILS' ? 'admin@example.com' : fallback,
+      ),
+    } as unknown as ConfigService;
+    const service = new AuthService(
+      usuarioRepository as unknown as Repository<Usuario>,
+      vendedorRepository as unknown as Repository<VendedorBiblioteca>,
+      jwtService as unknown as JwtService,
+      config,
+      {} as DataSource,
+    );
+
+    const resultado = await service.register({
+      nombre: 'Admin',
+      email: 'admin@example.com',
+      password: 'password-segura',
+    });
+
+    expect(usuarioRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({ esAdmin: false }),
+    );
+    expect(resultado.usuario.esAdmin).toBe(false);
+  });
+
+  it('rechaza el inicio con Google si el correo no está verificado', async () => {
+    const usuario = {
+      uid: 15,
+      nombre: 'Usuario de prueba',
+      email: 'admin@example.com',
+      esAdmin: false,
+    } as Usuario;
+    const { service, usuarioRepository } = crearServicio(usuario, null);
+
+    await expect(
+      service.loginConGoogle({
+        googleId: 'google-15',
+        nombre: usuario.nombre,
+        email: usuario.email,
+        emailVerificado: false,
+      }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    expect(usuarioRepository.findOne).not.toHaveBeenCalled();
+  });
+
+  it('asigna el rol configurado solo tras verificar el correo con Google', async () => {
+    const usuario = {
+      uid: 15,
+      nombre: 'Admin',
+      email: 'admin@example.com',
+      googleId: null,
+      proveedorAuth: 'local',
+      esAdmin: false,
+    } as Usuario;
+    const usuarioRepository = {
+      findOne: jest
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(usuario),
+      save: jest.fn((valor: Usuario) => Promise.resolve(valor)),
+    };
+    const vendedorRepository = {
+      findOne: jest.fn(() => Promise.resolve(null)),
+    };
+    const jwtService = { sign: jest.fn(() => 'token') };
+    const config = {
+      get: jest.fn((_key: string, fallback: string) =>
+        _key === 'ADMIN_EMAILS' ? 'admin@example.com' : fallback,
+      ),
+    } as unknown as ConfigService;
+    const service = new AuthService(
+      usuarioRepository as unknown as Repository<Usuario>,
+      vendedorRepository as unknown as Repository<VendedorBiblioteca>,
+      jwtService as unknown as JwtService,
+      config,
+      {} as DataSource,
+    );
+
+    const resultado = await service.loginConGoogle({
+      googleId: 'google-15',
+      nombre: usuario.nombre,
+      email: usuario.email,
+      emailVerificado: true,
+    });
+
+    expect(usuarioRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        googleId: 'google-15',
+        proveedorAuth: 'google',
+        esAdmin: false,
+      }),
+    );
+    expect(resultado.usuario.esAdmin).toBe(true);
   });
 });
