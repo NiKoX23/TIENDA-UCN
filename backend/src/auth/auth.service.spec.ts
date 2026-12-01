@@ -13,11 +13,22 @@ function crearServicio(
   vendedor: VendedorBiblioteca | null,
   adminsConfigurados = '',
 ) {
+  const consulta = {
+    andWhere: jest.fn().mockReturnThis(),
+    orderBy: jest.fn().mockReturnThis(),
+    addOrderBy: jest.fn().mockReturnThis(),
+    skip: jest.fn().mockReturnThis(),
+    take: jest.fn().mockReturnThis(),
+    getManyAndCount: jest.fn(() => Promise.resolve([[usuario], 1])),
+  };
   const usuarioRepository = {
+    find: jest.fn(() => Promise.resolve([usuario])),
     findOne: jest.fn(() => Promise.resolve(usuario)),
     save: jest.fn((valor: Usuario) => Promise.resolve(valor)),
+    createQueryBuilder: jest.fn(() => consulta),
   };
   const vendedorRepository = {
+    find: jest.fn(() => Promise.resolve([])),
     findOne: jest.fn(() => Promise.resolve(vendedor)),
     create: jest.fn(
       (valor: Partial<VendedorBiblioteca>) => valor as VendedorBiblioteca,
@@ -127,7 +138,11 @@ describe('AuthService cambiarRolAdmin', () => {
   });
 
   it('impide quitar el rol al correo configurado como administrador', async () => {
-    const usuario = { ...usuarioBase(), email: ' ADMIN@example.com ' };
+    const usuario = {
+      ...usuarioBase(),
+      email: ' ADMIN@example.com ',
+      googleId: 'google-10',
+    };
     const { service, transaction, usuarioRepository } = crearServicio(
       usuario,
       null,
@@ -140,6 +155,46 @@ describe('AuthService cambiarRolAdmin', () => {
 
     expect(transaction.mock.calls).toHaveLength(1);
     expect(usuarioRepository.save).not.toHaveBeenCalled();
+  });
+
+  it('no asigna admin a una cuenta local aunque su correo esté configurado', async () => {
+    const usuario = {
+      ...usuarioBase(),
+      email: 'admin@example.com',
+      googleId: null,
+    };
+    const { service, usuarioRepository } = crearServicio(
+      usuario,
+      null,
+      'admin@example.com',
+    );
+
+    await expect(
+      service.cambiarRolAdmin(1, usuario.uid, 'admin'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(usuarioRepository.save).not.toHaveBeenCalled();
+  });
+
+  it('filtra el rol admin solo a cuentas con Google vinculado', async () => {
+    const usuario = {
+      ...usuarioBase(),
+      email: 'admin@example.com',
+      googleId: null,
+    };
+    const { service, usuarioRepository } = crearServicio(
+      usuario,
+      null,
+      'admin@example.com',
+    );
+
+    await service.listarUsuarios({ page: 1, limit: 10, rol: 'admin' });
+
+    const consulta = usuarioRepository.createQueryBuilder.mock.results[0].value;
+    expect(consulta.andWhere).toHaveBeenCalledWith(
+      '(LOWER(u.email) IN (:...emailsAdmin) AND u.googleId IS NOT NULL)',
+      { emailsAdmin: ['admin@example.com'] },
+    );
   });
 
   it('impide asignar administrador a un correo ajeno a ADMIN_EMAILS', async () => {
@@ -159,6 +214,38 @@ describe('AuthService cambiarRolAdmin', () => {
 });
 
 describe('AuthService asignación del rol administrador', () => {
+  it('no muestra como administrador una cuenta local con correo configurado', async () => {
+    const usuario = {
+      uid: 15,
+      nombre: 'Admin sin verificar',
+      email: 'admin@example.com',
+      googleId: null,
+      proveedorAuth: 'local',
+      esAdmin: false,
+    } as Usuario;
+    const { service } = crearServicio(usuario, null, 'admin@example.com');
+
+    await expect(service.listarUsuarios()).resolves.toEqual([
+      expect.objectContaining({ esAdmin: false }),
+    ]);
+  });
+
+  it('mantiene admin para una cuenta configurada vinculada con Google', async () => {
+    const usuario = {
+      uid: 16,
+      nombre: 'Admin verificado',
+      email: 'admin@example.com',
+      googleId: 'google-16',
+      proveedorAuth: 'google',
+      esAdmin: false,
+    } as Usuario;
+    const { service } = crearServicio(usuario, null, 'admin@example.com');
+
+    await expect(service.listarUsuarios()).resolves.toEqual([
+      expect.objectContaining({ esAdmin: true }),
+    ]);
+  });
+
   it('no asigna administrador durante el registro aunque el correo esté configurado', async () => {
     const usuarioRepository = {
       findOne: jest.fn(() => Promise.resolve(null)),

@@ -20,7 +20,10 @@ describe('JwtStrategy', () => {
     };
     const config = {
       getOrThrow: jest.fn(() => 'jwt-secret'),
-      get: jest.fn(() => 'ADMIN@example.com'),
+      get: jest.fn((key: string) => {
+        if (key === 'JWT_SECRET') return 'jwt-secret';
+        return key === 'ADMIN_EMAILS' ? 'ADMIN@example.com' : undefined;
+      }),
     } as unknown as ConfigService;
     const strategy = new JwtStrategy(
       config,
@@ -52,7 +55,10 @@ describe('JwtStrategy', () => {
     };
     const config = {
       getOrThrow: jest.fn(() => 'jwt-secret'),
-      get: jest.fn(() => ' ADMIN@example.com '),
+      get: jest.fn((key: string) => {
+        if (key === 'JWT_SECRET') return 'jwt-secret';
+        return key === 'ADMIN_EMAILS' ? ' ADMIN@example.com ' : undefined;
+      }),
     } as unknown as ConfigService;
     const strategy = new JwtStrategy(
       config,

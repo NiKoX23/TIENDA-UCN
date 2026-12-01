@@ -1,4 +1,5 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, Get, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
 import { DashboardService } from './dashboard.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -11,12 +12,12 @@ export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) {}
 
   @Get('resumen')
-  obtenerResumen() {
-    return this.dashboardService.obtenerResumen();
+  obtenerResumen(@Req() request: Request) {
+    return this.dashboardService.obtenerResumen(request);
   }
 
   @Get('registro-ventas')
-  obtenerRegistroVentas() {
-    return this.dashboardService.obtenerRegistroVentas();
+  obtenerRegistroVentas(@Req() request: Request) {
+    return this.dashboardService.obtenerRegistroVentas(request);
   }
 }

@@ -26,7 +26,9 @@ CREATE TABLE IF NOT EXISTS vendedores_biblioteca (
     nombre VARCHAR(80) NOT NULL,
     uid INTEGER,
     activo BOOLEAN NOT NULL DEFAULT TRUE,
-    fecha_creacion TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    fecha_creacion TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_vendedores_biblioteca_usuario
+        FOREIGN KEY (uid) REFERENCES usuarios(uid) ON DELETE SET NULL
 );
 
 ALTER TABLE vendedores_biblioteca
@@ -35,22 +37,17 @@ ALTER TABLE vendedores_biblioteca
 DO $$
 BEGIN
     IF NOT EXISTS (
-        SELECT 1
-        FROM pg_constraint
+        SELECT 1 FROM pg_constraint
         WHERE conname = 'fk_vendedores_biblioteca_usuario'
-          AND conrelid = 'vendedores_biblioteca'::regclass
     ) THEN
         ALTER TABLE vendedores_biblioteca
             ADD CONSTRAINT fk_vendedores_biblioteca_usuario
-            FOREIGN KEY (uid)
-            REFERENCES usuarios(uid)
-            ON DELETE SET NULL;
+            FOREIGN KEY (uid) REFERENCES usuarios(uid) ON DELETE SET NULL;
     END IF;
 END $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_vendedores_biblioteca_uid
-    ON vendedores_biblioteca(uid)
-    WHERE uid IS NOT NULL;
+    ON vendedores_biblioteca(uid) WHERE uid IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS horarios_venta (
     id_horario SERIAL PRIMARY KEY,

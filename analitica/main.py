@@ -9,6 +9,7 @@ from analytics import _authorized
 from analytics import ingresos as analytics_ingresos
 from analytics import prediccion as analytics_prediccion
 from analytics import resumen as analytics_resumen
+from config_secrets import get_secret
 
 app = FastAPI(title="Analitica Tienda UCN")
 
@@ -32,7 +33,8 @@ def _estado(stock: int) -> str:
 
 def _configuracion_db() -> dict[str, Any]:
     requeridas = ("DB_NAME", "DB_USER", "DB_PASSWORD")
-    faltantes = [nombre for nombre in requeridas if not os.environ.get(nombre)]
+    valores = {nombre: get_secret(nombre) for nombre in requeridas}
+    faltantes = [nombre for nombre, valor in valores.items() if not valor]
     if faltantes:
         raise RuntimeError(f"Faltan variables de base de datos: {', '.join(faltantes)}")
     return {
@@ -40,7 +42,7 @@ def _configuracion_db() -> dict[str, Any]:
         "port": int(os.environ.get("DB_PORT", "5432")),
         "dbname": os.environ["DB_NAME"],
         "user": os.environ["DB_USER"],
-        "password": os.environ["DB_PASSWORD"],
+        "password": valores["DB_PASSWORD"],
         "connect_timeout": 5,
         "row_factory": dict_row,
     }

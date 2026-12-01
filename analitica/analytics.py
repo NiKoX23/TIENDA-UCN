@@ -15,6 +15,7 @@ from fastapi import HTTPException, Request
 from sqlalchemy import URL, create_engine, text
 from sqlalchemy.engine import Engine
 from statsmodels.tsa.holtwinters import ExponentialSmoothing
+from config_secrets import get_secret
 
 
 _CACHE_SECONDS = int(os.environ.get("ANALYTICS_CACHE_SECONDS", "300"))
@@ -56,7 +57,7 @@ def _engine_for_db() -> Engine:
     with _engine_lock:
         if _engine is None:
             user = os.environ.get("ANALYTICS_DB_USER")
-            password = os.environ.get("ANALYTICS_DB_PASSWORD")
+            password = get_secret("ANALYTICS_DB_PASSWORD")
             if not user or not password:
                 raise RuntimeError("Configura ANALYTICS_DB_USER y ANALYTICS_DB_PASSWORD con un usuario PostgreSQL de solo lectura")
             url = URL.create(
@@ -98,7 +99,7 @@ def _authorized(request: Request) -> dict[str, Any]:
         token = token[7:].strip()
     else:
         token = request.cookies.get("access_token", "")
-    secret = os.environ.get("JWT_SECRET")
+    secret = get_secret("JWT_SECRET")
     if not secret or not token:
         raise HTTPException(status_code=401, detail="Autenticación requerida")
     try:

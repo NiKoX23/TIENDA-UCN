@@ -10,9 +10,16 @@ import { GoogleStrategy } from './strategies/google.strategy';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { OptionalJwtAuthGuard } from './guards/jwt-auth.guard';
 import { VendedorBiblioteca } from '../reservas/vendedor-biblioteca.entity';
+import { AuthAttemptLimiter } from './auth-attempt-limiter';
+import { GoogleAuthGuard } from './guards/google-auth.guard';
+import {
+  getOptionalEnvironmentSecret,
+  getRequiredConfigSecret,
+} from '../common/security/config-secrets';
 
 const googleProviders =
-  process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+  process.env.GOOGLE_CLIENT_ID &&
+  getOptionalEnvironmentSecret('GOOGLE_CLIENT_SECRET')
     ? [GoogleStrategy]
     : [];
 
@@ -25,7 +32,7 @@ const googleProviders =
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
-        secret: config.getOrThrow<string>('JWT_SECRET'),
+        secret: getRequiredConfigSecret(config, 'JWT_SECRET'),
         signOptions: {
           expiresIn: config.get<string>('JWT_EXPIRES_IN', '1d') as NonNullable<
             JwtModuleOptions['signOptions']
@@ -37,6 +44,8 @@ const googleProviders =
   controllers: [AuthController],
   providers: [
     AuthService,
+    AuthAttemptLimiter,
+    GoogleAuthGuard,
     JwtStrategy,
     OptionalJwtAuthGuard,
     ...googleProviders,

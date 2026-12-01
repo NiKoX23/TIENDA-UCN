@@ -72,6 +72,9 @@ function opcionesEstado(estado: EstadoReserva): EstadoReserva[] {
   if (estado === 'LISTA_PARA_RETIRO') {
     return ['LISTA_PARA_RETIRO', 'RETIRADA', 'CANCELADA', 'VENCIDA'];
   }
+  if (estado === 'RETIRADA') {
+    return ['RETIRADA', 'CANCELADA'];
+  }
   return [estado];
 }
 
@@ -630,7 +633,7 @@ export default function ReservasPanel({
         esVendedor={vendedor}
         onCerrar={() => setDetalleAbierto(null)}
         onCancelar={
-          !administrador && detalleAbierto?.estado === 'PENDIENTE'
+          !administrador && !vendedor && detalleAbierto?.estado === 'PENDIENTE'
             ? () => solicitarCambioEstado(detalleAbierto, 'CANCELADA')
             : undefined
         }

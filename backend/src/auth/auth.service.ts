@@ -155,20 +155,23 @@ export class AuthService {
       .filter(Boolean);
   }
 
-  private aUsuarioPublico({
-    uid,
-    nombre,
-    email,
-    proveedorAuth,
-    fechaRegistro,
-  }: Usuario) {
+  private esAdminVerificado(
+    usuario: Pick<Usuario, 'email' | 'googleId'>,
+  ): boolean {
+    return (
+      Boolean(usuario.googleId) &&
+      this.obtenerEmailsAdmin().includes(this.normalizarEmail(usuario.email))
+    );
+  }
+
+  private aUsuarioPublico(usuario: Usuario) {
     return {
-      uid,
-      nombre,
-      email,
-      proveedorAuth,
-      esAdmin: this.obtenerEmailsAdmin().includes(this.normalizarEmail(email)),
-      fechaRegistro,
+      uid: usuario.uid,
+      nombre: usuario.nombre,
+      email: usuario.email,
+      proveedorAuth: usuario.proveedorAuth,
+      esAdmin: this.esAdminVerificado(usuario),
+      fechaRegistro: usuario.fechaRegistro,
     };
   }
 
@@ -214,18 +217,18 @@ export class AuthService {
     }
     if (query.rol) {
       const emailsAdmin = this.obtenerEmailsAdmin();
+      const filtroAdminVerificado =
+        '(LOWER(u.email) IN (:...emailsAdmin) AND u.googleId IS NOT NULL)';
       if (query.rol === 'admin') {
         if (emailsAdmin.length === 0) {
           consulta.andWhere('1 = 0');
         } else {
-          consulta.andWhere('LOWER(u.email) IN (:...emailsAdmin)', {
+          consulta.andWhere(filtroAdminVerificado, {
             emailsAdmin,
           });
         }
       } else if (emailsAdmin.length > 0) {
-        consulta.andWhere('LOWER(u.email) NOT IN (:...emailsAdmin)', {
-          emailsAdmin,
-        });
+        consulta.andWhere(`NOT ${filtroAdminVerificado}`, { emailsAdmin });
       }
     }
     const [usuarios, total] = await consulta
@@ -260,15 +263,13 @@ export class AuthService {
         throw new NotFoundException('Usuario no encontrado');
       }
 
-      const esAdminConfigurado = this.obtenerEmailsAdmin().includes(
-        this.normalizarEmail(usuario.email),
-      );
-      if (role === 'admin' && !esAdminConfigurado) {
+      const esAdminVerificado = this.esAdminVerificado(usuario);
+      if (role === 'admin' && !esAdminVerificado) {
         throw new ForbiddenException(
-          'Los administradores deben estar definidos en ADMIN_EMAILS',
+          'El correo debe estar definido en ADMIN_EMAILS y vinculado con Google verificado',
         );
       }
-      if (esAdminConfigurado && role !== 'admin') {
+      if (esAdminVerificado && role !== 'admin') {
         throw new ForbiddenException(
           'No puedes quitar el rol del administrador configurado',
         );
@@ -300,7 +301,7 @@ export class AuthService {
       return {
         uid: usuario.uid,
         role,
-        esAdmin: esAdminConfigurado,
+        esAdmin: esAdminVerificado,
         esVendedor: role === 'vendedor',
       };
     });
@@ -318,9 +319,7 @@ export class AuthService {
       throw new NotFoundException('Usuario no encontrado');
     }
 
-    if (
-      this.obtenerEmailsAdmin().includes(this.normalizarEmail(usuario.email))
-    ) {
+    if (this.esAdminVerificado(usuario)) {
       throw new ForbiddenException(
         'Quita el correo de ADMIN_EMAILS antes de eliminar este usuario',
       );

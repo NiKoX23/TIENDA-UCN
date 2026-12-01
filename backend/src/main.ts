@@ -1,9 +1,17 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
+import type { CustomOrigin } from '@nestjs/common/interfaces/external/cors-options.interface';
 import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
+import { parseAllowedOrigins } from './common/security/allowed-origins';
+import { createCookieOriginGuard } from './common/security/origin-guard';
 
 async function bootstrap() {
+  const allowedOrigins = parseAllowedOrigins(
+    [process.env.CORS_ORIGIN, process.env.FRONTEND_URL],
+    process.env.NODE_ENV === 'production',
+  );
+
   if (
     process.env.NODE_ENV === 'production' &&
     process.env.COOKIE_SECURE?.trim().toLowerCase() !== 'true'
@@ -15,11 +23,23 @@ async function bootstrap() {
 
   const app = await NestFactory.create(AppModule);
 
-  app.useGlobalPipes(new ValidationPipe({ transform: true }));
+  app.useGlobalPipes(
+    new ValidationPipe({
+      transform: true,
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      forbidUnknownValues: true,
+      transformOptions: { enableImplicitConversion: false },
+    }),
+  );
   app.use(cookieParser());
+  app.use(createCookieOriginGuard(allowedOrigins));
 
+  const corsOrigin: CustomOrigin = (origin, callback) => {
+    callback(null, origin !== undefined && allowedOrigins.includes(origin));
+  };
   app.enableCors({
-    origin: process.env.CORS_ORIGIN,
+    origin: corsOrigin,
     credentials: true,
   });
 

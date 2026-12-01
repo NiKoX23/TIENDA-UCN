@@ -1,8 +1,67 @@
 services:
+  postgres:
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: null
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+      APP_DB_PASSWORD: null
+      APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
+      ANALYTICS_DB_PASSWORD: null
+      ANALYTICS_DB_PASSWORD_FILE: /run/secrets/analytics_db_password
+    secrets:
+      - db_password
+      - app_db_password
+      - analytics_db_password
+
   backend:
     environment:
       NODE_ENV: production
       COOKIE_SECURE: "true"
+      DB_PASSWORD: null
+      DB_PASSWORD_FILE: /run/secrets/app_db_password
+      JWT_SECRET: null
+      JWT_SECRET_FILE: /run/secrets/jwt_secret
+      FILE_ENCRYPTION_KEY: null
+      FILE_ENCRYPTION_KEY_FILE: /run/secrets/file_encryption_key
+      GOOGLE_CLIENT_SECRET: null
+      GOOGLE_CLIENT_SECRET_FILE: /run/secrets/google_client_secret
+    secrets:
+      - app_db_password
+      - jwt_secret
+      - file_encryption_key
+      - google_client_secret
+
+  db-migrations:
+    environment:
+      PGPASSWORD: null
+      PGPASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+
+  db-roles:
+    environment:
+      PGPASSWORD: null
+      PGPASSWORD_FILE: /run/secrets/db_password
+      APP_DB_PASSWORD: null
+      APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
+      ANALYTICS_DB_PASSWORD: null
+      ANALYTICS_DB_PASSWORD_FILE: /run/secrets/analytics_db_password
+    secrets:
+      - db_password
+      - app_db_password
+      - analytics_db_password
+
+  analitica:
+    environment:
+      DB_PASSWORD: null
+      DB_PASSWORD_FILE: /run/secrets/analytics_db_password
+      ANALYTICS_DB_PASSWORD: null
+      ANALYTICS_DB_PASSWORD_FILE: /run/secrets/analytics_db_password
+      JWT_SECRET: null
+      JWT_SECRET_FILE: /run/secrets/jwt_secret
+    secrets:
+      - analytics_db_password
+      - jwt_secret
 
   nginx:
     ports:
@@ -12,7 +71,7 @@ services:
       - letsencrypt:/etc/letsencrypt:ro
 
   certbot:
-    image: docker.io/certbot/certbot:latest
+    image: docker.io/certbot/certbot:v5.10.0
     profiles:
       - certbot
     ports:
@@ -22,3 +81,17 @@ services:
 
 volumes:
   letsencrypt:
+
+secrets:
+  db_password:
+    file: ./.secrets/db_password
+  app_db_password:
+    file: ./.secrets/app_db_password
+  analytics_db_password:
+    file: ./.secrets/analytics_db_password
+  jwt_secret:
+    file: ./.secrets/jwt_secret
+  file_encryption_key:
+    file: ./.secrets/file_encryption_key
+  google_client_secret:
+    file: ./.secrets/google_client_secret

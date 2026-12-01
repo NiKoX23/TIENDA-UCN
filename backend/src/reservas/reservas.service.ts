@@ -23,8 +23,7 @@ const relacionesReserva = {
   items: { variante: { producto: true } },
 } as const;
 
-const estadosFinales = new Set([
-  EstadoReserva.RETIRADA,
+const estadosConStockLiberado = new Set([
   EstadoReserva.CANCELADA,
   EstadoReserva.VENCIDA,
 ]);
@@ -237,7 +236,7 @@ export class ReservasService {
           EstadoReserva.CANCELADA,
           EstadoReserva.VENCIDA,
         ],
-        [EstadoReserva.RETIRADA]: [],
+        [EstadoReserva.RETIRADA]: [EstadoReserva.CANCELADA],
         [EstadoReserva.CANCELADA]: [],
         [EstadoReserva.VENCIDA]: [],
       };
@@ -302,7 +301,7 @@ export class ReservasService {
   ) {
     if (
       [EstadoReserva.CANCELADA, EstadoReserva.VENCIDA].includes(estado) &&
-      !estadosFinales.has(reserva.estado)
+      !estadosConStockLiberado.has(reserva.estado)
     ) {
       await this.devolverStock(manager, reserva.idReserva);
     }

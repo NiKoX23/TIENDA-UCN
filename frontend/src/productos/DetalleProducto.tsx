@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { comprarProductos, listarProductos } from '../services/productos.service';
+import { listarProductos } from '../services/productos.service';
 import { esImagenPlaceholder, type Producto } from './Productos';
 import ImagenProducto from '../components/ImagenProducto';
 import type { Usuario } from '../services/auth.service';
@@ -83,8 +83,6 @@ export default function DetalleProducto({ usuario, tema, onToggleTema, onPerfil,
   const [reservaFormAbierto, setReservaFormAbierto] = useState(false);
   const [reservando, setReservando] = useState(false);
   const [errorReserva, setErrorReserva] = useState('');
-  const [comprando, setComprando] = useState(false);
-  const [errorCompra, setErrorCompra] = useState('');
   const [reservaCreada, setReservaCreada] = useState<Reserva | null>(null);
   const [advertenciaStockReserva, setAdvertenciaStockReserva] = useState(false);
   const [zoomAbierto, setZoomAbierto] = useState(false);
@@ -219,77 +217,6 @@ export default function DetalleProducto({ usuario, tema, onToggleTema, onPerfil,
     setAgregado(true);
   };
 
-  const handleIrAPagar = async () => {
-    setErrorCompra('');
-    setComprando(true);
-    try {
-      const lineasCompradas = carrito.items.map(({ idVariante, cantidad }) => ({
-        idVariante,
-        cantidad,
-      }));
-      const compra = await comprarProductos(
-        lineasCompradas,
-      );
-      const cantidadesCompradas = new Map<number, number>();
-      for (const item of lineasCompradas) {
-        cantidadesCompradas.set(
-          item.idVariante,
-          (cantidadesCompradas.get(item.idVariante) ?? 0) + item.cantidad,
-        );
-      }
-      setVariantes((actuales) =>
-        actuales.map((variante) => ({
-          ...variante,
-          stock: Math.max(
-            0,
-            variante.stock - (cantidadesCompradas.get(variante.idVariante) ?? 0),
-          ),
-        })),
-      );
-      setProducto((actual) =>
-        actual
-          ? {
-              ...actual,
-              stock: Math.max(
-                0,
-                actual.stock - (cantidadesCompradas.get(actual.idVariante) ?? 0),
-              ),
-            }
-          : actual,
-      );
-      carrito.vaciar();
-      setCarritoAbierto(false);
-      let stockActualizado = true;
-      try {
-        const datosActualizados = await listarProductos();
-        const grupoActualizado = datosActualizados.filter(
-          (variante) => variante.codigoProducto === id,
-        );
-        setVariantes(grupoActualizado);
-        setProducto((actual) =>
-          actual
-            ? grupoActualizado.find((variante) => variante.idVariante === actual.idVariante)
-              ?? grupoActualizado.find((variante) => variante.stock > 0)
-              ?? grupoActualizado[0]
-              ?? null
-            : null,
-        );
-        carrito.sincronizarVariantes(datosActualizados);
-      } catch {
-        stockActualizado = false;
-      }
-      window.alert(
-        stockActualizado
-          ? `Compra registrada: ${compra.numeroDocumento}`
-          : `Compra registrada: ${compra.numeroDocumento}. No se pudo actualizar el stock; recarga la página para ver la disponibilidad más reciente.`,
-      );
-    } catch (error: unknown) {
-      setErrorCompra(mensajeErrorApi(error, 'No fue posible completar la compra. Revisa el stock disponible.'));
-    } finally {
-      setComprando(false);
-    }
-  };
-
   const confirmarReserva = async (
     datos: Omit<DatosCrearReserva, 'lineas'>,
   ) => {
@@ -390,9 +317,6 @@ export default function DetalleProducto({ usuario, tema, onToggleTema, onPerfil,
         onRestar={carrito.restarUno}
         onEliminar={carrito.eliminar}
         onCantidad={carrito.actualizarCantidad}
-        onIrAPagar={handleIrAPagar}
-        errorCompra={errorCompra}
-        procesandoCompra={comprando}
         bloqueandoAcciones={cargando || Boolean(errorCarga)}
         onReservar={() => {
           if (esInvitado) {

@@ -12,10 +12,7 @@ interface CarritoProps {
   onRestar: (idVariante: number) => void;
   onEliminar: (idVariante: number) => void;
   onCantidad: (idVariante: number, cantidad: number) => void;
-  onIrAPagar: () => void;
   onReservar: () => void;
-  errorCompra?: string;
-  procesandoCompra?: boolean;
   bloqueandoAcciones?: boolean;
 }
 
@@ -28,10 +25,7 @@ export default function Carrito({
   onRestar,
   onEliminar,
   onCantidad,
-  onIrAPagar,
   onReservar,
-  errorCompra = '',
-  procesandoCompra = false,
   bloqueandoAcciones = false,
 }: CarritoProps) {
   useEffect(() => {
@@ -165,15 +159,8 @@ export default function Carrito({
               Verificando el stock actual...
             </p>
           )}
-          {errorCompra && <p className="vcm-alert text-xs" role="alert">{errorCompra}</p>}
-          <button type="button" className="cart-checkout" onClick={onIrAPagar} disabled={vacio || stockInsuficiente || procesandoCompra || bloqueandoAcciones}>
-            {procesandoCompra ? 'Procesando compra...' : <>Ir a pagar <span aria-hidden="true">→</span></>}
-          </button>
           <button type="button" className="cart-reserve" onClick={onReservar} disabled={vacio || stockInsuficiente || bloqueandoAcciones}>
             Reservar productos
-          </button>
-          <button type="button" className="cart-continue" onClick={onCerrar}>
-            Seguir comprando
           </button>
         </footer>
       </aside>

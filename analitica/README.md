@@ -12,18 +12,23 @@ por el backend actual).
 
 ## PostgreSQL de solo lectura
 
-Configura `ANALYTICS_DB_PASSWORD` en `.env`. Compose crea el usuario dedicado
-`tienda_analytics` al inicializar una base nueva y le concede lectura únicamente
-sobre las tablas requeridas por el análisis. Cada transacción analítica también
-se marca como de solo lectura.
+Configura `ANALYTICS_DB_PASSWORD` y, opcionalmente, `ANALYTICS_DB_USER` en
+`.env` (por defecto `tienda_analytics`). El servicio `db-roles` crea o actualiza
+el usuario dedicado antes de iniciar analítica y le concede lectura únicamente
+sobre las tablas requeridas. Cada transacción analítica también se marca como
+de solo lectura. Las credenciales de administración y del backend no se entregan
+al contenedor de analítica.
 
-En un volumen existente, aplica el mismo aprovisionamiento y recrea el servicio
-de analítica desde la raíz del proyecto:
+En producción, las contraseñas y el JWT también se pueden leer desde los
+archivos montados por Compose mediante `DB_PASSWORD_FILE`,
+`ANALYTICS_DB_PASSWORD_FILE` y `JWT_SECRET_FILE`.
+
+En un volumen existente, Compose ejecuta el aprovisionamiento automáticamente
+antes de iniciar analítica. Para volver a aplicar manualmente los permisos
+desde la raíz del proyecto:
 
 ```powershell
-podman cp .\backend\scripts\analytics-readonly-init.sh tienda-db:/tmp/analytics-readonly-init.sh
-podman exec tienda-db sh /tmp/analytics-readonly-init.sh
-podman compose -f podman-compose.yml up -d --no-build --force-recreate analitica
+podman compose -f podman-compose.yml run --rm db-roles
 ```
 
 La consulta incluye facturas normales y ventas TAC con ambas firmas en estado

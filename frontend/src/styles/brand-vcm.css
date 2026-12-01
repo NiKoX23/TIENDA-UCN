@@ -676,10 +676,6 @@ html:root:root .cart-empty p,
 html:root:root .cart-total { color: var(--text); }
 html:root:root .cart-footer { border-top-color: var(--border); background: var(--card); }
 html:root:root .cart-subtotal { border-bottom-color: var(--border); }
-html:root:root .cart-checkout { background: var(--vcm-orange); color: var(--vcm-navy); border-radius: var(--radius); min-height: 44px; font-size: 14px; }
-html:root:root .cart-continue { border-color: var(--vcm-chip-border); color: var(--text); border-radius: var(--radius); min-height: 44px; font-size: 14px; }
-html:root:root .cart-checkout:disabled { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text-muted); opacity: 1; }
-
 /* ---- Panel de administración ---- */
 .vcm-admin-hero { border-radius: 0; }
 .vcm-admin-hero h1 { animation: vcm-rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }

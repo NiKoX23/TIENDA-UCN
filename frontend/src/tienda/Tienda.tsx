@@ -8,7 +8,7 @@ import {
   descontarStockCatalogo,
   type ProductoCatalogo,
 } from '../productos/catalogo';
-import { listarProductos, comprarProductos } from '../services/productos.service';
+import { listarProductos } from '../services/productos.service';
 import { useCarrito } from '../hooks/useCarrito';
 import Carrito from '../carrito/Carrito';
 import StoreHeader from '../components/StoreHeader';
@@ -67,8 +67,6 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
   const [reservaFormAbierto, setReservaFormAbierto] = useState(false);
   const [reservando, setReservando] = useState(false);
   const [errorReserva, setErrorReserva] = useState('');
-  const [comprando, setComprando] = useState(false);
-  const [errorCompra, setErrorCompra] = useState('');
   const [reservaCreada, setReservaCreada] = useState<Reserva | null>(null);
   const [advertenciaStockReserva, setAdvertenciaStockReserva] = useState(false);
   const [productos, setProductos] = useState<ProductoCatalogo[]>([]);
@@ -196,45 +194,6 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
     carrito.agregar(producto);
   };
 
-  const handleIrAPagar = async () => {
-    setErrorCompra('');
-    setComprando(true);
-    try {
-      const lineasCompradas = carrito.items.map(({ codigoProducto, cantidad }) => ({
-        codigoProducto,
-        cantidad,
-      }));
-      const compra = await comprarProductos(
-        carrito.items.map(({ idVariante, cantidad }) => ({ idVariante, cantidad })),
-      );
-      setProductos((actuales) => descontarStockCatalogo(actuales, lineasCompradas));
-      carrito.vaciar();
-      setCarritoAbierto(false);
-      let stockActualizado = true;
-      try {
-        const datosActualizados = await listarProductos();
-        if (Array.isArray(datosActualizados)) {
-          setProductos(agruparVariantesCatalogo(datosActualizados));
-          carrito.sincronizarVariantes(datosActualizados);
-          setErrorProductos(false);
-        } else {
-          stockActualizado = false;
-        }
-      } catch {
-        stockActualizado = false;
-      }
-      window.alert(
-        stockActualizado
-          ? `Compra registrada: ${compra.numeroDocumento}`
-          : `Compra registrada: ${compra.numeroDocumento}. No se pudo actualizar el catálogo; recarga la página para ver el stock más reciente.`,
-      );
-    } catch (error: unknown) {
-      setErrorCompra(mensajeErrorApi(error, 'No fue posible completar la compra. Revisa el stock disponible.'));
-    } finally {
-      setComprando(false);
-    }
-  };
-
   const handleReservar = () => {
     if (esInvitado) {
       requiereLogin();
@@ -342,7 +301,7 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
           >
             <div className="mx-auto mb-4 grid h-[72px] w-[72px] place-items-center rounded-[var(--radius)] border border-[var(--border-strong)] bg-[var(--primary-soft)] text-3xl" aria-hidden="true">🔒</div>
             <h3 id="tienda-login-titulo" className="text-2xl font-bold">Inicia sesión para continuar</h3>
-            <p className="mx-auto mb-5 max-w-xs text-sm leading-relaxed text-[var(--text-soft)]">Debes iniciar sesión para comprar y guardar tus favoritos.</p>
+            <p className="mx-auto mb-5 max-w-xs text-sm leading-relaxed text-[var(--text-soft)]">Debes iniciar sesión para reservar productos y guardar tus favoritos.</p>
             <button type="button" className="vcm-btn vcm-btn--primary w-full" onClick={abrirLogin}>
               Inicia sesión aquí
             </button>
@@ -359,10 +318,7 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
         onRestar={carrito.restarUno}
         onEliminar={carrito.eliminar}
         onCantidad={carrito.actualizarCantidad}
-        onIrAPagar={handleIrAPagar}
         onReservar={handleReservar}
-        errorCompra={errorCompra}
-        procesandoCompra={comprando}
         bloqueandoAcciones={cargandoProductos || errorProductos}
       />
       <ReservaForm

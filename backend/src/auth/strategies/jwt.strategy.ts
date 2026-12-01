@@ -7,6 +7,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Usuario } from '../usuario.entity';
 import { VendedorBiblioteca } from '../../reservas/vendedor-biblioteca.entity';
+import { getRequiredConfigSecret } from '../../common/security/config-secrets';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -27,7 +28,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
           : null;
       },
       ignoreExpiration: false,
-      secretOrKey: config.getOrThrow<string>('JWT_SECRET'),
+      secretOrKey: getRequiredConfigSecret(config, 'JWT_SECRET'),
     });
   }
 

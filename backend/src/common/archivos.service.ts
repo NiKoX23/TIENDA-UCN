@@ -13,6 +13,7 @@ import {
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { ArchivoSubido, ConfiguracionArchivos } from './archivos.types';
+import { getOptionalConfigSecret } from './security/config-secrets';
 
 const MIME_POR_EXTENSION: Record<string, string> = {
   png: 'image/png',
@@ -193,7 +194,7 @@ export class ArchivosService {
   }
 
   private obtenerClaveCifrado(): Buffer {
-    const clave = this.config.get<string>('FILE_ENCRYPTION_KEY');
+    const clave = getOptionalConfigSecret(this.config, 'FILE_ENCRYPTION_KEY');
     if (!clave || !/^[a-f\d]{64}$/i.test(clave)) {
       throw new InternalServerErrorException(
         'FILE_ENCRYPTION_KEY debe contener 64 caracteres hexadecimales (32 bytes).',
