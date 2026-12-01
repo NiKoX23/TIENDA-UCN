@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatearCLP } from '../utils/precio';
 import { imagenProducto } from '../utils/imagenProducto';
 import { mensajeErrorApi } from '../utils/mensajeErrorApi';
+import AdminSectionHeader from '../components/AdminSectionHeader';
 import {
   cancelarMiReserva,
   cambiarEstadoReserva,
   listarReservasAdminPagina,
   listarReservasPropiasPagina,
+  cambiarEstadoReservaVendedor,
+  listarReservasVendedorPagina,
   type EstadoReserva,
   type Reserva,
 } from '../services/reservas.service';
@@ -17,7 +20,12 @@ import ReservaModal from './ReservaModal';
 
 interface ReservasPanelProps {
   administrador: boolean;
+  vendedor?: boolean;
   onIrTienda?: () => void;
+  busquedaControlada?: {
+    valor: string;
+    alCambiar: (valor: string) => void;
+  };
 }
 
 const ETIQUETAS_ESTADO: Record<EstadoReserva, string> = {
@@ -41,6 +49,17 @@ interface CambioPendiente {
   estado: EstadoReserva;
 }
 
+interface AvisoReserva {
+  id: number;
+  mensaje: string;
+  tono: 'success' | 'error';
+  idReserva?: number;
+  estadoAnterior?: Extract<
+    EstadoReserva,
+    'PENDIENTE' | 'LISTA_PARA_RETIRO'
+  >;
+}
+
 function mostrarFecha(fecha: string): string {
   return new Date(`${fecha.slice(0, 10)}T12:00:00`).toLocaleDateString('es-CL', {
     day: 'numeric',
@@ -56,7 +75,26 @@ function opcionesEstado(estado: EstadoReserva): EstadoReserva[] {
   if (estado === 'LISTA_PARA_RETIRO') {
     return ['LISTA_PARA_RETIRO', 'RETIRADA', 'CANCELADA', 'VENCIDA'];
   }
+  if (estado === 'RETIRADA') {
+    return ['RETIRADA', 'CANCELADA'];
+  }
   return [estado];
+}
+
+function etiquetaEstado(estado: EstadoReserva, vendedor = false): string {
+  return vendedor && estado === 'RETIRADA'
+    ? 'Entregada'
+    : ETIQUETAS_ESTADO[estado];
+}
+
+function esEstadoVendedor(
+  estado: EstadoReserva,
+): estado is 'PENDIENTE' | 'LISTA_PARA_RETIRO' | 'RETIRADA' {
+  return (
+    estado === 'PENDIENTE' ||
+    estado === 'LISTA_PARA_RETIRO' ||
+    estado === 'RETIRADA'
+  );
 }
 
 function claseEstado(estado: EstadoReserva): string {
@@ -107,7 +145,9 @@ function Miniaturas({ reserva }: { reserva: Reserva }) {
 
 export default function ReservasPanel({
   administrador,
+  vendedor = false,
   onIrTienda,
+  busquedaControlada,
 }: ReservasPanelProps) {
   const [reservas, setReservas] = useState<Reserva[]>([]);
   const [paginaReservas, setPaginaReservas] = useState<PaginatedResponse<Reserva>>({ items: [], page: 1, limit: 10, total: 0, totalPages: 1 });
@@ -118,15 +158,37 @@ export default function ReservasPanel({
   const [actualizandoId, setActualizandoId] = useState<number | null>(null);
   const [detalleAbierto, setDetalleAbierto] = useState<Reserva | null>(null);
   const [cambioPendiente, setCambioPendiente] = useState<CambioPendiente | null>(null);
+  const [aviso, setAviso] = useState<AvisoReserva | null>(null);
+  const [deshaciendo, setDeshaciendo] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [filtroEstado, setFiltroEstado] = useState<EstadoReserva | 'TODOS'>('TODOS');
   const [ordenFecha, setOrdenFecha] = useState<'proxima' | 'lejana'>('proxima');
+  const avisoTimer = useRef<number | null>(null);
+  const siguienteAvisoId = useRef(0);
+  const textoBusqueda = busquedaControlada?.valor ?? busqueda;
+  const cambiarBusqueda = busquedaControlada?.alCambiar ?? setBusqueda;
+
+  useEffect(
+    () => () => {
+      if (avisoTimer.current !== null) window.clearTimeout(avisoTimer.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     let activo = true;
+    setCargando(true);
+    setError('');
+    const filtros = {
+      search: textoBusqueda.trim() || undefined,
+      estado: filtroEstado === 'TODOS' ? undefined : filtroEstado,
+      orden: ordenFecha,
+    };
     const cargar = administrador
-      ? listarReservasAdminPagina(pagina, limite, { search: busqueda, estado: filtroEstado === 'TODOS' ? '' : filtroEstado, orden: ordenFecha })
-      : listarReservasPropiasPagina(pagina, limite);
+      ? listarReservasAdminPagina(pagina, limite, filtros)
+      : vendedor
+        ? listarReservasVendedorPagina(pagina, limite, filtros)
+        : listarReservasPropiasPagina(pagina, limite);
     cargar
       .then((datos) => {
         if (activo) {
@@ -143,11 +205,11 @@ export default function ReservasPanel({
     return () => {
       activo = false;
     };
-  }, [administrador, pagina, limite, busqueda, filtroEstado, ordenFecha]);
+  }, [administrador, vendedor, pagina, limite, textoBusqueda, filtroEstado, ordenFecha]);
 
   const reservasVisibles = useMemo(() => {
-    if (administrador) return reservas;
-    const consulta = busqueda.trim().toLocaleLowerCase('es-CL');
+    if (administrador || vendedor) return reservas;
+    const consulta = textoBusqueda.trim().toLocaleLowerCase('es-CL');
     return reservas
       .filter((reserva) => {
         if (filtroEstado !== 'TODOS' && reserva.estado !== filtroEstado) return false;
@@ -163,15 +225,24 @@ export default function ReservasPanel({
         if (orden !== 0) return ordenFecha === 'proxima' ? orden : -orden;
         return b.fechaCreacion.localeCompare(a.fechaCreacion);
       });
-  }, [administrador, reservas, busqueda, filtroEstado, ordenFecha]);
+  }, [administrador, vendedor, reservas, textoBusqueda, filtroEstado, ordenFecha]);
 
   const guardarEstado = async (reserva: Reserva, estado: EstadoReserva) => {
     try {
       setError('');
       setActualizandoId(reserva.idReserva);
-      const actualizada = administrador
-        ? await cambiarEstadoReserva(reserva.idReserva, estado)
-        : await cancelarMiReserva(reserva.idReserva);
+      let actualizada: Reserva;
+      if (administrador) {
+        actualizada = await cambiarEstadoReserva(reserva.idReserva, estado);
+      } else if (vendedor) {
+        if (!esEstadoVendedor(estado)) {
+          setError('Ese cambio de estado no está permitido para vendedores.');
+          return null;
+        }
+        actualizada = await cambiarEstadoReservaVendedor(reserva.idReserva, estado);
+      } else {
+        actualizada = await cancelarMiReserva(reserva.idReserva);
+      }
       setReservas((actuales) =>
         actuales.map((item) =>
           item.idReserva === actualizada.idReserva ? actualizada : item,
@@ -180,11 +251,93 @@ export default function ReservasPanel({
       setDetalleAbierto((actual) =>
         actual?.idReserva === actualizada.idReserva ? actualizada : actual,
       );
+      return actualizada;
     } catch (e: unknown) {
       setError(mensajeErrorApi(e, 'No se pudo actualizar la reserva.'));
+      return null;
     } finally {
       setActualizandoId(null);
     }
+  };
+
+  const mostrarAviso = (
+    mensaje: string,
+    tono: AvisoReserva['tono'],
+    cambio?: Pick<AvisoReserva, 'idReserva' | 'estadoAnterior'>,
+  ) => {
+    if (avisoTimer.current !== null) window.clearTimeout(avisoTimer.current);
+    const nuevoAviso: AvisoReserva = {
+      id: ++siguienteAvisoId.current,
+      mensaje,
+      tono,
+      ...cambio,
+    };
+    setAviso(nuevoAviso);
+    avisoTimer.current = window.setTimeout(
+      () => setAviso(null),
+      cambio ? 5000 : 3800,
+    );
+  };
+
+  const marcarEntregada = async (reserva: Reserva) => {
+    if (
+      reserva.estado !== 'PENDIENTE' &&
+      reserva.estado !== 'LISTA_PARA_RETIRO'
+    ) {
+      return;
+    }
+
+    const actualizada = await guardarEstado(reserva, 'RETIRADA');
+    if (actualizada) {
+      mostrarAviso(
+        `La reserva ${actualizada.codigoReserva} quedó marcada como entregada.`,
+        'success',
+        {
+          idReserva: actualizada.idReserva,
+          estadoAnterior: reserva.estado,
+        },
+      );
+    }
+  };
+
+  const deshacerEntrega = async () => {
+    if (
+      !aviso?.idReserva ||
+      !aviso.estadoAnterior ||
+      !vendedor
+    ) {
+      return;
+    }
+
+    if (avisoTimer.current !== null) window.clearTimeout(avisoTimer.current);
+    setDeshaciendo(true);
+    try {
+      const reserva = await cambiarEstadoReservaVendedor(
+        aviso.idReserva,
+        aviso.estadoAnterior,
+      );
+      setReservas((actuales) =>
+        actuales.map((item) =>
+          item.idReserva === reserva.idReserva ? reserva : item,
+        ),
+      );
+      setDetalleAbierto((actual) =>
+        actual?.idReserva === reserva.idReserva ? reserva : actual,
+      );
+      mostrarAviso('Cambio deshecho.', 'success');
+    } catch (e: unknown) {
+      mostrarAviso(
+        mensajeErrorApi(e, 'No se pudo deshacer la entrega.'),
+        'error',
+      );
+    } finally {
+      setDeshaciendo(false);
+    }
+  };
+
+  const cerrarAviso = () => {
+    if (avisoTimer.current !== null) window.clearTimeout(avisoTimer.current);
+    setAviso(null);
   };
 
   const solicitarCambioEstado = (reserva: Reserva, estado: EstadoReserva) => {
@@ -206,24 +359,69 @@ export default function ReservasPanel({
 
   return (
     <section
-      className={`reservas-panel mx-auto mt-6 w-full ${administrador ? 'max-w-6xl' : ''}`}
-      aria-label={administrador ? 'Todas las reservas' : 'Mis reservas'}
+      className={`reservas-panel mx-auto mt-6 w-full ${administrador || vendedor ? 'max-w-6xl' : ''}`}
+      aria-label={administrador ? 'Todas las reservas' : vendedor ? 'Reservas de tus horarios' : 'Mis reservas'}
       tabIndex={-1}
       data-reserva-focus-fallback
     >
       {administrador ? (
-        <div className="mb-5 text-center">
-          <h2 className="text-2xl font-extrabold">Reservas de productos</h2>
-          <p className="mt-1 text-sm text-[var(--text-soft)]">
-            Revisa productos, clientes y estados de retiro.
-          </p>
-        </div>
+        <AdminSectionHeader
+          titulo="Reservas de productos"
+          descripcion="Revisa productos, clientes y estados de retiro."
+          className="mb-5"
+        >
+          <div className="admin-toolbar admin-toolbar--reservation">
+            <label className="admin-toolbar__field">
+              Buscar por código o cliente
+              <input
+                className="vcm-input"
+                type="search"
+                value={textoBusqueda}
+                onChange={(event) => cambiarBusqueda(event.target.value)}
+                placeholder="RES-... o correo"
+              />
+            </label>
+            <label className="admin-toolbar__field">
+              Estado
+              <select
+                className="vcm-input"
+                value={filtroEstado}
+                onChange={(event) => {
+                  const estado = ESTADOS_RESERVA.find((opcion) => opcion === event.target.value);
+                  setFiltroEstado(estado ?? 'TODOS');
+                }}
+              >
+                <option value="TODOS">Todos los estados</option>
+                {ESTADOS_RESERVA.map((estado) => (
+                  <option key={estado} value={estado}>
+                    {etiquetaEstado(estado, vendedor)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="admin-toolbar__field">
+              Ordenar retiro
+              <select
+                className="vcm-input"
+                value={ordenFecha}
+                onChange={(event) => setOrdenFecha(event.target.value === 'lejana' ? 'lejana' : 'proxima')}
+              >
+                <option value="proxima">Fecha más próxima</option>
+                <option value="lejana">Fecha más lejana</option>
+              </select>
+            </label>
+          </div>
+        </AdminSectionHeader>
       ) : (
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-2xl font-extrabold">Mis reservas</h2>
+            <h2 className="text-2xl font-extrabold">
+              {vendedor ? 'Reservas por atender' : 'Mis reservas'}
+            </h2>
             <p className="mt-1 text-sm text-[var(--text-soft)]">
-              Consulta el retiro y seguimiento de tus productos reservados.
+              {vendedor
+                ? 'Gestiona las reservas vinculadas a tus horarios de venta.'
+                : 'Consulta el retiro y seguimiento de tus productos reservados.'}
             </p>
           </div>
           <span className="text-sm font-semibold text-[var(--text-soft)]">
@@ -290,12 +488,18 @@ export default function ReservasPanel({
             </svg>
           </div>
           <h3 className="mt-4 text-lg font-extrabold">
-            {administrador ? 'Todavía no hay reservas' : 'Aún no tienes reservas'}
+            {administrador
+              ? 'Todavía no hay reservas'
+              : vendedor
+                ? 'No tienes reservas asignadas'
+                : 'Aún no tienes reservas'}
           </h3>
           <p className="mx-auto mt-2 max-w-sm text-sm text-[var(--text-soft)]">
             {administrador
               ? 'Cuando un cliente reserve productos, verás aquí los detalles para gestionar el retiro.'
-              : 'Explora los productos UCN y reserva los que quieras retirar en sede.'}
+              : vendedor
+                ? 'Las reservas asociadas a tus horarios aparecerán aquí para que puedas prepararlas y entregarlas.'
+                : 'Explora los productos UCN y reserva los que quieras retirar en sede.'}
           </p>
           {!administrador && onIrTienda && (
             <button type="button" className="vcm-btn vcm-btn--primary mt-5" onClick={onIrTienda}>
@@ -311,7 +515,7 @@ export default function ReservasPanel({
         </div>
       )}
 
-      {!cargando && administrador && reservasVisibles.length > 0 && (
+      {!cargando && (administrador || vendedor) && reservasVisibles.length > 0 && (
         <div className="reserva-admin-list mx-auto w-full max-w-6xl overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)]">
           <div className="reserva-admin-heading" aria-hidden="true">
             <span>Código</span>
@@ -347,6 +551,11 @@ export default function ReservasPanel({
                     {reserva.bloqueHorario && (
                       <span className="block text-xs text-[var(--text-soft)]">{reserva.bloqueHorario}</span>
                     )}
+                    {administrador && reserva.horario && (
+                      <span className="block text-xs text-[var(--text-soft)]">
+                        Vendedor: {reserva.horario.vendedor.nombre}
+                      </span>
+                    )}
                   </span>
                 </div>
                 <div className="reserva-admin-cell">
@@ -359,7 +568,9 @@ export default function ReservasPanel({
                 </div>
                 <div className="reserva-admin-cell">
                   <span className="reserva-admin-label">Estado</span>
-                  <span className={claseEstado(reserva.estado)}>{ETIQUETAS_ESTADO[reserva.estado]}</span>
+                  <span className={claseEstado(reserva.estado)}>
+                    {etiquetaEstado(reserva.estado, vendedor)}
+                  </span>
                 </div>
                 <div className="reserva-admin-cell reserva-admin-actions">
                   <span className="reserva-admin-label">Acciones</span>
@@ -371,23 +582,41 @@ export default function ReservasPanel({
                     <IconoProductos />
                     <span className="w-full text-center">Ver productos</span>
                   </button>
-                  <label className="sr-only" htmlFor={`estado-reserva-${reserva.idReserva}`}>
-                    Cambiar estado de {reserva.codigoReserva}
-                  </label>
-                  <select
-                    id={`estado-reserva-${reserva.idReserva}`}
-                    className="vcm-input vcm-input--sm w-full"
-                    value={reserva.estado}
-                    disabled={actualizandoId !== null}
-                    onChange={(event) => {
-                      const estado = ESTADOS_RESERVA.find((opcion) => opcion === event.target.value);
-                      if (estado && estado !== reserva.estado) solicitarCambioEstado(reserva, estado);
-                    }}
-                  >
-                    {opcionesEstado(reserva.estado).map((estado) => (
-                      <option key={estado} value={estado}>{ETIQUETAS_ESTADO[estado]}</option>
-                    ))}
-                  </select>
+                  {vendedor ? (
+                    (reserva.estado === 'PENDIENTE' ||
+                      reserva.estado === 'LISTA_PARA_RETIRO') && (
+                      <button
+                        type="button"
+                        className="vcm-btn vcm-btn--primary vcm-btn--sm w-full justify-center"
+                        disabled={actualizandoId !== null}
+                        onClick={() => void marcarEntregada(reserva)}
+                      >
+                        {actualizandoId === reserva.idReserva
+                          ? 'Actualizando…'
+                          : 'Marcar como entregada'}
+                      </button>
+                    )
+                  ) : (
+                    <>
+                      <label className="sr-only" htmlFor={`estado-reserva-${reserva.idReserva}`}>
+                        Cambiar estado de {reserva.codigoReserva}
+                      </label>
+                      <select
+                        id={`estado-reserva-${reserva.idReserva}`}
+                        className="vcm-input vcm-input--sm w-full"
+                        value={reserva.estado}
+                        disabled={actualizandoId !== null}
+                        onChange={(event) => {
+                          const estado = ESTADOS_RESERVA.find((opcion) => opcion === event.target.value);
+                          if (estado && estado !== reserva.estado) solicitarCambioEstado(reserva, estado);
+                        }}
+                      >
+                        {opcionesEstado(reserva.estado).map((estado) => (
+                          <option key={estado} value={estado}>{etiquetaEstado(estado)}</option>
+                        ))}
+                      </select>
+                    </>
+                  )}
                 </div>
               </article>
             ))}
@@ -401,7 +630,10 @@ export default function ReservasPanel({
         </div>
       )}
 
-      {!cargando && !administrador && reservasVisibles.length > 0 && (
+      {!cargando &&
+        !administrador &&
+        !vendedor &&
+        reservasVisibles.length > 0 && (
         <div className="mx-auto grid w-full max-w-4xl gap-4">
           {reservasVisibles.map((reserva) => (
             <article
@@ -428,6 +660,11 @@ export default function ReservasPanel({
                     <strong>{mostrarFecha(reserva.fechaRetiro)}</strong>
                     {reserva.bloqueHorario && (
                       <span className="ml-1 text-xs text-[var(--text-soft)]">· {reserva.bloqueHorario}</span>
+                    )}
+                    {reserva.horario && (
+                      <span className="mt-1 block text-xs text-[var(--text-soft)]">
+                        Vendedor: {reserva.horario.vendedor.nombre}
+                      </span>
                     )}
                   </span>
                 </div>
@@ -459,9 +696,10 @@ export default function ReservasPanel({
 
       <ReservaDetalleModal
         reserva={detalleAbierto}
+        esVendedor={vendedor}
         onCerrar={() => setDetalleAbierto(null)}
         onCancelar={
-          !administrador && detalleAbierto?.estado === 'PENDIENTE'
+          !administrador && !vendedor && detalleAbierto?.estado === 'PENDIENTE'
             ? () => solicitarCambioEstado(detalleAbierto, 'CANCELADA')
             : undefined
         }
@@ -506,6 +744,34 @@ export default function ReservasPanel({
           </>
         )}
       </ReservaModal>
+
+      {vendedor && aviso && (
+        <div
+          key={aviso.id}
+          className={`admin-users-toast admin-users-toast--${aviso.tono}`}
+          role={aviso.tono === 'error' ? 'alert' : 'status'}
+          aria-live={aviso.tono === 'error' ? 'assertive' : 'polite'}
+        >
+          <span>{aviso.mensaje}</span>
+          {aviso.estadoAnterior && (
+            <button
+              type="button"
+              disabled={deshaciendo}
+              onClick={() => void deshacerEntrega()}
+            >
+              {deshaciendo ? 'Deshaciendo…' : 'Deshacer'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="admin-users-toast__close"
+            aria-label="Cerrar notificación"
+            onClick={cerrarAviso}
+          >
+            ×
+          </button>
+        </div>
+      )}
     </section>
   );
 }

@@ -1,35 +1,27 @@
 # Tienda UCN
 
-Aplicación web para la venta y reserva de productos oficiales de la Universidad Católica del Norte. Permite consultar el catálogo, comprar productos, reservar unidades para retiro y gestionar ventas e inventario.
+Aplicación para consultar y vender productos oficiales de la Universidad Católica del Norte. Incluye catálogo, reservas, compras, control de inventario, gestión de vendedores y usuarios, documentos TAC y análisis predictivo.
 
-## Funcionalidades
+## Componentes y funcionalidades
 
-- Catálogo de productos con variantes, tallas, colores y disponibilidad.
-- Carrito de compras y lista de favoritos.
-- Registro e inicio de sesión con correo y contraseña. El acceso con Google está disponible cuando se configuran sus credenciales.
-- Reservas para retiro en sede, con seguimiento de estado y consulta del historial personal.
-- Panel de administración para inventario, ventas, documentos TAC, reservas y usuarios.
-- Exportación de información a Excel.
-- Indicadores y análisis de ventas e inventario.
-
-## Componentes
-
-- `frontend`: aplicación de cliente construida con React, TypeScript y Vite.
-- `backend`: API construida con NestJS y TypeScript.
-- `analitica`: servicio de análisis construido con FastAPI.
+- `frontend`: React, TypeScript y Vite; incluye paginación en servidor, formato CLP, metadatos SEO y navegación compatible con despliegues bajo una subruta.
+- `backend`: API NestJS para autenticación, productos, ventas, reservas, usuarios y administración.
+- `analitica`: servicio FastAPI para indicadores y pronósticos de venta.
 - `postgres`: base de datos PostgreSQL.
-- `nginx`: punto de entrada para la aplicación, la API y el servicio de análisis.
+- `minio`: almacenamiento privado de imágenes de productos.
+- `nginx`: punto de entrada para frontend, API y analítica.
 
-En desarrollo local los servicios se pueden coordinar mediante Podman Compose. En producción, si se crean como servicios separados en Dokploy, configura cada servicio con su propio contexto de construcción, variables y red privada compartida. Expón públicamente solo el punto de entrada web; PostgreSQL y analítica deben permanecer internos.
-
-## Requisitos
-
-- Podman y Podman Compose.
-- Un archivo `.env` en la raíz del proyecto con la configuración de base de datos y autenticación.
+Compose conserva las imágenes heredadas en el volumen persistente `product_images`, que Nginx sirve para rutas antiguas `/productos/...`. `product-images-init` agrega los archivos iniciales sin sobrescribir los existentes. Las imágenes nuevas se almacenan en MinIO y se entregan mediante la API; el bucket no se publica directamente.
 
 ## Configuración
 
-Para ejecución local con Compose, copia `.env.example` a `.env` y reemplaza los valores de ejemplo. Esa plantilla usa HTTP local y no sirve como configuración de producción. En Dokploy, crea las variables en el servicio correspondiente y usa secretos reales fuera del repositorio.
+Para desarrollo local, copia `.env.example` a `.env` y reemplaza los valores de ejemplo. En PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+En Linux o macOS:
 
 ```bash
 cp .env.example .env
@@ -37,108 +29,99 @@ cp .env.example .env
 
 | Variable | Uso |
 | --- | --- |
-| `DB_NAME` | Nombre de la base de datos |
-| `DB_USER` | Usuario de PostgreSQL |
-| `DB_PASSWORD` | Contraseña de PostgreSQL |
-| `JWT_SECRET` | Clave usada para firmar las sesiones |
-| `CORS_ORIGIN` | Origen autorizado para las solicitudes del backend |
-| `NODE_ENV` | Usa `production` en el backend desplegado |
-| `COOKIE_SECURE` | Usa `true` en producción con HTTPS |
-| `FRONTEND_URL` | URL pública del frontend; se usa en el retorno de Google OAuth |
-| `GOOGLE_CALLBACK_URL` | URL pública del callback OAuth del backend, si habilitas Google |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Credenciales OAuth de Google, si habilitas Google |
-| `ADMIN_EMAILS` | Correos que deben recibir rol de administrador |
-| `ANALITICA_URL` | URL interna del servicio `analitica` accesible desde el backend |
-| `BACKEND_PORT` | Puerto interno del backend (por defecto `3000`) |
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Base de datos y cuenta administrativa; esta cuenta se reserva para inicialización y migraciones. |
+| `APP_DB_USER`, `APP_DB_PASSWORD` | Cuenta de mínimo privilegio usada por el backend. Debe ser distinta de `DB_USER`. |
+| `ANALYTICS_DB_USER`, `ANALYTICS_DB_PASSWORD` | Cuenta de solo lectura para el servicio analítico. |
+| `JWT_SECRET` | Secreto para sesiones y comunicación autenticada con analítica. |
+| `CORS_ORIGIN`, `FRONTEND_URL` | Orígenes permitidos y URL pública del frontend. En producción deben usar HTTPS. |
+| `ADMIN_EMAILS` | Lista de correos que pueden recibir rol de administrador mediante Google OAuth con correo verificado. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL` | Credenciales opcionales de Google OAuth. |
+| `MINIO_ENDPOINT`, `MINIO_BUCKET`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | Endpoint, bucket y credenciales del almacenamiento de imágenes. |
+| `FILE_ENCRYPTION_KEY` | Clave hexadecimal de 64 caracteres para cifrar documentos TAC. |
+| `extensiones_permitidas`, `max_size` | Tipos y tamaño máximo en MB para archivos subidos. |
 
-`DB_PORT` usa `5432` por defecto y `BACKEND_PORT` usa `3000`. En Dokploy, `DB_HOST` debe apuntar al nombre DNS interno del servicio PostgreSQL. `COOKIE_SECURE` se activa en las cookies de sesión; además, el backend fuerza `Secure` cuando `NODE_ENV=production`. Para habilitar Google, define sus credenciales y usa como callback público `https://<dominio>/api/auth/google/callback` si el router elimina el prefijo `/api` antes de enviar la petición al backend.
+Los valores de `.env.example` son solo de muestra. Sustitúyelos antes de usar la aplicación y nunca subas `.env`, `.secrets/` ni credenciales al repositorio. La clave de cifrado debe ser estable: perderla impide descifrar documentos TAC ya guardados.
 
-No se deben guardar credenciales reales en el repositorio.
+## Base de datos y permisos
 
-## Base de datos
+En una base nueva, PostgreSQL inicializa `docs/DB.sql` y `docs/catalogo.sql`. Las migraciones incrementales versionadas de `backend/migrations` se registran en `schema_migrations` y las ejecuta `db-migrations`. No vuelvas a ejecutar los scripts iniciales sobre una base con datos.
 
-`docs/DB.sql` es un esquema inicial reconstruido desde las entidades actuales y el esquema de reservas; no es un respaldo ni una copia exacta de una base histórica. `docs/catalogo.sql` agrega y actualiza el catálogo inicial. Ambos archivos sirven para inicializar una base nueva; el proceso Compose los ejecuta automáticamente solo cuando el volumen de PostgreSQL está vacío. Para una base creada manualmente en Dokploy, ejecútalos en ese orden antes de conectar el backend. No los vuelvas a ejecutar sobre una base con datos sin respaldo y revisión.
+`db-roles` configura el usuario de aplicación con permisos de lectura y escritura sobre las tablas existentes, sin permisos para crear tablas, roles o bases de datos. Analítica recibe una cuenta de solo lectura. Las migraciones usan temporalmente la cuenta administrativa; el backend y analítica no la reciben. Conserva los volúmenes `db_data`, `minio_data` y `product_images` al detener o actualizar el stack.
 
-`backend/src/reservas/reserva-schema.sql` se conserva como migración idempotente para bases anteriores que todavía no tengan tablas de reservas. Las reservas descuentan las unidades disponibles; al cancelar una reserva pendiente o marcarla como vencida, el stock se devuelve.
+En desarrollo, PostgreSQL solo se publica en `127.0.0.1:5432`. Los archivos Compose de producción no publican el puerto 5432. Backend, PostgreSQL, MinIO y analítica se comunican por redes internas.
 
-## Ejecución local con Compose
+Para una nueva migración, agrega el siguiente archivo `NNN_nombre.sql` en `backend/migrations`; no edites migraciones que ya se aplicaron. La migración de imágenes solo completa valores vacíos o `/productos/sin-imagen.svg` y preserva las URL personalizadas existentes.
 
-Desde la raíz del repositorio:
+## Ejecución local con Podman Compose
 
-```bash
-kiri compose -f podman-compose.yml up -d --build
+Requisitos: Podman y su proveedor Compose. Ejecuta los comandos desde la raíz del repositorio y usa `podman compose` de forma consistente:
+
+```powershell
+podman compose -f podman-compose.yml run --rm db-migrations
+podman compose -f podman-compose.yml up --build -d
+podman compose -f podman-compose.yml ps
 ```
 
-Para consultar los registros:
+La aplicación queda disponible en `http://localhost`. Para consultar registros:
 
-```bash
-kiri compose -f podman-compose.yml logs -f
+```powershell
+podman compose -f podman-compose.yml logs -f
 ```
 
-La aplicación se sirve en `http://localhost`. Nginx enruta las solicitudes de `/api` al backend y las solicitudes de `/prediccion` al servicio de análisis. Esta configuración es para ejecución local; el despliegue en Dokploy puede definir los servicios individualmente y debe configurar el enrutamiento público e interno allí.
+Para detener los servicios sin borrar datos:
 
-## Despliegue con Docker Compose en Dokploy
+```powershell
+podman compose -f podman-compose.yml down
+```
 
-1. Crea un servicio **Docker Compose**, conecta el repositorio y la rama, y configura `./compose.production.yml` como **Compose Path**.
-2. En **Environment**, configura `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `MINIO_ACCESS_KEY` y `MINIO_SECRET_KEY` con valores propios. Define `CORS_ORIGIN` y `FRONTEND_URL` con la URL HTTPS de la tienda. Puedes usar `.env.example` como referencia. El Compose configura los puertos internos, `NODE_ENV=production` y las cookies seguras.
-3. En **Domains**, asigna el dominio al servicio `nginx`, puerto interno `80`, ruta `/`, y habilita HTTPS. Traefik recibe el tráfico público y Nginx enruta `/api` al backend. PostgreSQL, MinIO y analítica se usan dentro de la red del stack.
-4. Despliega y comprueba el catálogo, el inicio de sesión y la subida de imágenes. PostgreSQL ejecuta los dos SQL al inicializar un volumen vacío. Conserva `db_data` y `minio_data` entre despliegues.
+No agregues `-v` a `down` salvo que quieras eliminar deliberadamente todos los volúmenes persistentes. No alternes con `python -m podman_compose` para esta pila.
 
-Si habilitas Google, configura `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `GOOGLE_CALLBACK_URL=https://<dominio>/api/auth/google/callback`. Para el alta inicial de un administrador con contraseña, configura `ADMIN_EMAILS` y `ADMIN_BOOTSTRAP_CODE` temporalmente como se explica en la sección de precarga de usuarios.
+## Producción
 
-Para publicar bajo una subruta, por ejemplo `/fasol/tienda-ucn`, define `FRONTEND_URL=https://<dominio>/fasol/tienda-ucn/` y `CORS_ORIGIN=https://<dominio>`. El build toma la subruta de `FRONTEND_URL`. En **Domains**, configura el prefijo como **Path** y activa **Strip Path** si Dokploy recibe las peticiones con el prefijo puesto. Si usas Google, incluye el mismo prefijo en `GOOGLE_CALLBACK_URL`.
+### Dokploy
 
-## Variables por servicio en Dokploy para despliegues separados
+Configura `compose.production.yml` como Compose Path. Define las variables requeridas en Dokploy, preferentemente como secretos: `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `APP_DB_USER`, `APP_DB_PASSWORD`, `ANALYTICS_DB_PASSWORD`, `JWT_SECRET`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `CORS_ORIGIN` y `FRONTEND_URL`. PostgreSQL, MinIO y analítica permanecen internos; publica únicamente el servicio `nginx`. El backend usa el rol de aplicación, no las credenciales administrativas de PostgreSQL.
 
-### Imágenes de productos con MinIO
+El frontend toma la ruta pública de `FRONTEND_URL` al compilarse. Para publicar bajo una subruta, configura esa URL con el prefijo completo, por ejemplo `https://<dominio>/tienda/`, y configura `CORS_ORIGIN` con el origen HTTPS. El router, las llamadas a la API, las imágenes y la ruta de las cookies mantienen ese prefijo. Para Google OAuth, registra `GOOGLE_CALLBACK_URL` con la ruta pública completa `/api/auth/google/callback`.
 
-En el inventario de administración, el formulario **Nuevo producto** permite elegir o arrastrar una imagen JPG, PNG o WebP de hasta 5 MB. El backend guarda el archivo en MinIO y registra su URL en PostgreSQL. El bucket permanece privado y el catálogo obtiene las imágenes desde `/api/productos/imagenes/…`.
+Si habilitas Google OAuth, configura sus tres variables y la lista `ADMIN_EMAILS`. Solo un correo de esa lista que inicie sesión mediante Google y esté verificado puede obtener el rol de administrador; el registro local y los códigos de bootstrap no otorgan ese rol.
 
-- **Kiri / Compose:** incorpora las variables `MINIO_*` de `.env.example` en tu `.env` y usa un secreto propio. Compose construye MinIO Community a partir del código fuente, lo levanta en la red interna y conserva los archivos en el volumen `minio_data`. El backend crea el bucket al subir la primera imagen.
-- **Dokploy:** crea un servicio MinIO separado con contexto `minio` y su Dockerfile, en la misma red privada, con puerto interno `9000` y un volumen persistente en `/data`. Configura `MINIO_ROOT_USER` y `MINIO_ROOT_PASSWORD` en MinIO. Crea el bucket privado `productos` y asigna al backend credenciales propias con permisos `s3:GetObject`, `s3:PutObject` y `s3:DeleteObject` sobre `productos/*`.
-- **Backend en Dokploy:** configura `MINIO_ENDPOINT=http://<dns-interno-minio>:9000`, `MINIO_BUCKET=productos`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` y `MINIO_CREATE_BUCKET=false`. El proxy público debe aceptar al menos 6 MB en `POST /api/productos/admin/inventario/con-imagen` y mantener el enrutamiento existente de `/api/*`.
+MinIO usa el volumen persistente `minio_data`. En un despliegue MinIO separado, crea el bucket privado `productos` y limita las credenciales de la aplicación a las operaciones necesarias sobre ese bucket. No publiques el puerto 9000.
 
-- **PostgreSQL:** `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`; conserva su volumen persistente y no publiques el puerto en Internet.
-- **Backend:** `NODE_ENV=production`, `BACKEND_PORT=3000`, `DB_HOST`, `DB_PORT=5432`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `COOKIE_SECURE=true`, `CORS_ORIGIN`, `FRONTEND_URL`, `ANALITICA_URL` y `ADMIN_EMAILS`. Agrega `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` y `GOOGLE_CALLBACK_URL` solo si habilitas OAuth.
-- **Frontend:** no requiere variables adicionales si comparte dominio con el backend; su URL de API predeterminada es `/api`.
-- **Analítica:** `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`; mantenla en la red privada y permite acceso público solo si existe una necesidad concreta.
-- **Nginx (si se usa como entrada en Dokploy):** construye desde el contexto `nginx` con `nginx/Dockerfile`, puerto interno `80`, y conéctalo a una red privada donde sean resolubles los upstreams `frontend`, `backend` y `analitica` definidos en `nginx.conf`.
+### Podman en producción con HTTPS
 
-Los nombres DNS internos dependen de cómo se creen y conecten los servicios en Dokploy. Configura `DB_HOST` y `ANALITICA_URL` con los nombres accesibles desde la red privada compartida. Al enrutar el mismo dominio, configura el proxy de Dokploy para servir el frontend en `/` y enviar `/api/*` al backend quitando el prefijo `/api`, porque Nest expone rutas como `/auth/login`. No hace falta publicar analítica: el backend la consulta por la red interna.
+El overlay `podman-compose.prod.yml` despublica PostgreSQL, activa cookies seguras y configura Nginx con HTTPS, HSTS, CSP y encabezados de seguridad. Antes de iniciar la pila, crea en `.secrets/` los archivos `db_password`, `app_db_password`, `analytics_db_password`, `jwt_secret`, `file_encryption_key`, `google_client_secret`, `minio_access_key` y `minio_secret_key`. La clave de cifrado debe contener 64 caracteres hexadecimales. Mantén esos archivos fuera de Git y protege el directorio en el servidor.
+
+La configuración de producción usa `www.tiendaucn.cl`; apunta el DNS al servidor y permite los puertos 80 y 443. Para obtener el certificado, ejecuta desde Git Bash, WSL o Linux, reemplazando el correo por uno válido:
+
+```bash
+podman compose -f podman-compose.yml -f podman-compose.prod.yml stop nginx
+podman compose -f podman-compose.yml -f podman-compose.prod.yml --profile certbot run --rm --service-ports certbot certonly --standalone --non-interactive --agree-tos --no-eff-email --email admin@example.com -d www.tiendaucn.cl
+podman compose -f podman-compose.yml -f podman-compose.prod.yml run --rm db-migrations
+podman compose -f podman-compose.yml -f podman-compose.prod.yml up --build -d
+```
+
+Certbot conserva los certificados en el volumen `letsencrypt`. Para renovarlos, ejecuta `bash scripts/renew-certificates.sh`.
 
 ## Desarrollo y validación
 
-### Precarga de usuarios
+Frontend:
 
-En **Admin → Usuarios → Precargar usuario**, indica el correo y el rol. Si la cuenta existe, el rol cambia inmediatamente. Si todavía no existe, se aplica al registrarse. Para una precarga de administrador con contraseña, copia y comparte en privado el código de un solo uso. Con Google se requiere el correo verificado.
-
-En una instalación nueva sin administradores y sin Google, configura el correo inicial en `ADMIN_EMAILS` y un secreto aleatorio de hasta 48 caracteres en `ADMIN_BOOTSTRAP_CODE`. Úsalo al registrar esa cuenta y retira el secreto del entorno cuando termine el alta. El backend crea la tabla `roles_pendientes` al iniciar. Si el usuario de PostgreSQL del backend carece de permisos de creación, aplica previamente la sentencia correspondiente de `docs/DB.sql`.
-
-El frontend y el backend se pueden ejecutar por separado desde sus directorios, después de instalar sus dependencias:
-
-```bash
+```powershell
 cd frontend
 npm install
 npm run dev
+npm run build
 ```
 
-```bash
+Backend:
+
+```powershell
 cd backend
 npm install
 npm run start:dev
-```
-
-Para compilar el frontend:
-
-```bash
-cd frontend
-npm run build
-```
-
-Para compilar y ejecutar las pruebas unitarias del backend:
-
-```bash
-cd backend
 npm run build
 npm test
 ```
+
+La precarga de usuarios permite asignar roles antes o después del registro. La asignación de administrador sigue la política de Google OAuth y `ADMIN_EMAILS` descrita arriba.

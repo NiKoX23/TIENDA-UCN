@@ -1,14 +1,9 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { matchPath, Navigate, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
-import Login from './login/Login';
-import Register from './register/Register';
 import { logout, obtenerPerfil } from './services/auth.service';
 import type { Usuario } from './services/auth.service';
-import Tienda from './tienda/Tienda';
-import Perfil from './perfil/Perfil';
-import DetalleProducto from './productos/DetalleProducto';
-import AdminPanel from './admin/AdminPanel';
-import MisReservas from './reservas/MisReservas';
+import { claveAvisoTurnosVendedor } from './services/horarios-venta.service';
+import TurnoVendedorAviso from './components/TurnoVendedorAviso';
 import PageMetadata from './components/PageMetadata';
 
 const paginasPrivadas: Readonly<Partial<Record<string, { titulo: string; descripcion: string }>>> = {
@@ -18,6 +13,17 @@ const paginasPrivadas: Readonly<Partial<Record<string, { titulo: string; descrip
     '/register': { titulo: 'Crear cuenta', descripcion: 'Regístrate en Tienda UCN para comprar o reservar productos oficiales.' },
     '/reservas': { titulo: 'Mis reservas', descripcion: 'Consulta el estado y las condiciones de retiro de tus reservas en Tienda UCN.' },
 };
+
+const Login = lazy(() => import('./login/Login'));
+const Register = lazy(() => import('./register/Register'));
+const Tienda = lazy(() => import('./tienda/Tienda'));
+const Perfil = lazy(() => import('./perfil/Perfil'));
+const DetalleProducto = lazy(() => import('./productos/DetalleProducto'));
+const AdminPanel = lazy(() => import('./admin/AdminPanel'));
+const MisReservas = lazy(() => import('./reservas/MisReservas'));
+const MisHorarios = lazy(() => import('./reservas/MisHorarios'));
+const ReservasVendedor = lazy(() => import('./reservas/ReservasVendedor'));
+const MisVentas = lazy(() => import('./ventas/MisVentas'));
 
 type Theme = 'dark' | 'light';
 
@@ -45,6 +51,7 @@ export default function App() {
     }, [tema]);
 
     const handleLogout = async () => {
+        if (usuario) sessionStorage.removeItem(claveAvisoTurnosVendedor(usuario.uid));
         try {
             await logout();
             window.location.replace(import.meta.env.BASE_URL);
@@ -59,7 +66,10 @@ export default function App() {
             {ruta === '/' && <PageMetadata rutaCanonica="" />}
             {esProducto && usuario === undefined && <PageMetadata titulo="Producto" />}
             {ruta !== '/' && !esProducto && <PageMetadata titulo={paginaPrivada?.titulo ?? 'Página no encontrada'} descripcion={paginaPrivada?.descripcion} noIndex />}
-            {location.pathname !== '/' && !location.pathname.startsWith('/producto/') && (
+            {location.pathname !== '/' &&
+                location.pathname !== '/mis-horarios' &&
+                !location.pathname.startsWith('/vendedor/') &&
+                !location.pathname.startsWith('/producto/') && (
                 <button
                     type="button"
                     className="vcm-iconbtn fixed right-[76px] top-[18px] z-[100] text-lg shadow-lg max-[720px]:right-[68px] max-[720px]:top-3"
@@ -71,11 +81,14 @@ export default function App() {
                 </button>
             )}
 
+            {usuario && <TurnoVendedorAviso usuario={usuario} />}
+
             {usuario === undefined ? (
                 <div className="vcm-auth">
                     <span className="vcm-spinner">Cargando...</span>
                 </div>
             ) : (
+                <Suspense fallback={<div className="vcm-auth"><span className="vcm-spinner">Cargando sección...</span></div>}>
                 <Routes>
                     <Route
                         path="/"
@@ -114,12 +127,61 @@ export default function App() {
                         element={usuario ? <MisReservas /> : <Navigate to="/login" replace />}
                     />
                     <Route
+                        path="/mis-horarios"
+                        element={
+                            usuario?.esVendedor && !usuario.esAdmin ? (
+                                <MisHorarios
+                                    usuario={usuario}
+                                    tema={tema}
+                                    onToggleTema={() => setTema((actual) => (actual === 'dark' ? 'light' : 'dark'))}
+                                    onPerfil={() => navigate('/perfil')}
+                                    onLogin={() => navigate('/login')}
+                                    onLogout={handleLogout}
+                                    onAdmin={() => navigate('/admin')}
+                                />
+                            ) : (
+                                <Navigate to="/" replace />
+                            )
+                        }
+                    />
+                    <Route
+                        path="/vendedor/reservas"
+                        element={
+                            usuario?.esVendedor && !usuario.esAdmin ? (
+                                <ReservasVendedor
+                                    usuario={usuario}
+                                    tema={tema}
+                                    onToggleTema={() => setTema((actual) => (actual === 'dark' ? 'light' : 'dark'))}
+                                    onLogout={handleLogout}
+                                />
+                            ) : (
+                                <Navigate to="/" replace />
+                            )
+                        }
+                    />
+                    <Route
+                        path="/vendedor/ventas"
+                        element={
+                            usuario?.esVendedor && !usuario.esAdmin ? (
+                                <MisVentas
+                                    usuario={usuario}
+                                    tema={tema}
+                                    onToggleTema={() => setTema((actual) => (actual === 'dark' ? 'light' : 'dark'))}
+                                    onLogout={handleLogout}
+                                />
+                            ) : (
+                                <Navigate to="/" replace />
+                            )
+                        }
+                    />
+                    <Route
                         path="/admin"
                         element={!usuario ? <Navigate to="/login" replace /> : usuario.esAdmin ? <AdminPanel tema={tema} onToggleTema={() => setTema((actual) => (actual === 'dark' ? 'light' : 'dark'))} usuario={usuario} /> : <Navigate to="/" replace />}
                     />
                     <Route path="/login" element={<Login tema={tema} onAuthenticated={setUsuario} />} />
                     <Route path="/register" element={<Register tema={tema} onAuthenticated={setUsuario} />} />
                 </Routes>
+                </Suspense>
             )}
         </div>
     );

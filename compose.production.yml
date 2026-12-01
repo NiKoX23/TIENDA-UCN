@@ -6,16 +6,78 @@ services:
       POSTGRES_DB: ${DB_NAME:?Configura DB_NAME}
       POSTGRES_USER: ${DB_USER:?Configura DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD}
+      APP_DB_USER: ${APP_DB_USER:?Configura APP_DB_USER}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Configura APP_DB_PASSWORD}
+      ANALYTICS_DB_USER: ${ANALYTICS_DB_USER:-tienda_analytics}
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:?Configura ANALYTICS_DB_PASSWORD}
     volumes:
       - db_data:/var/lib/postgresql/data
       - ./docs/DB.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./docs/catalogo.sql:/docker-entrypoint-initdb.d/02-catalogo.sql:ro
+      - ./backend/scripts/analytics-readonly-init.sh:/docker-entrypoint-initdb.d/03-analytics-readonly.sh:ro
+      - ./backend/scripts/app-role-init.sh:/docker-entrypoint-initdb.d/04-app-role-init.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
       start_period: 10s
+
+  db-migrations:
+    image: docker.io/library/postgres:16
+    restart: "no"
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["sh /scripts/run-migrations.sh"]
+    environment:
+      POSTGRES_DB: ${DB_NAME:?Configura DB_NAME}
+      POSTGRES_USER: ${DB_USER:?Configura DB_USER}
+      PGPASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD}
+      PGHOST: postgres
+      PGPORT: "5432"
+    volumes:
+      - ./backend/migrations:/migrations:ro
+      - ./backend/scripts/run-migrations.sh:/scripts/run-migrations.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  db-roles:
+    image: docker.io/library/postgres:16
+    restart: "no"
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["sh /scripts/analytics-readonly-init.sh && sh /scripts/app-role-init.sh"]
+    environment:
+      POSTGRES_DB: ${DB_NAME:?Configura DB_NAME}
+      POSTGRES_USER: ${DB_USER:?Configura DB_USER}
+      PGPASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD}
+      APP_DB_USER: ${APP_DB_USER:?Configura APP_DB_USER}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Configura APP_DB_PASSWORD}
+      ANALYTICS_DB_USER: ${ANALYTICS_DB_USER:-tienda_analytics}
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:?Configura ANALYTICS_DB_PASSWORD}
+      PGHOST: postgres
+      PGPORT: "5432"
+    volumes:
+      - ./backend/scripts/analytics-readonly-init.sh:/scripts/analytics-readonly-init.sh:ro
+      - ./backend/scripts/app-role-init.sh:/scripts/app-role-init.sh:ro
+    depends_on:
+      db-migrations:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
 
   minio:
     build: ./minio
@@ -26,6 +88,25 @@ services:
     volumes:
       - minio_data:/data
 
+  product-images-init:
+    image: docker.io/library/alpine:3.22
+    restart: "no"
+    user: "0:0"
+    command: ["sh", "-ec", "cp -n /seed/* /target/; chown -R 1000:1000 /target"]
+    volumes:
+      - ./frontend/public/productos:/seed:ro
+      - product_images:/target
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+
   backend:
     build:
       context: ./backend
@@ -35,8 +116,8 @@ services:
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_NAME: ${DB_NAME:?Configura DB_NAME}
-      DB_USER: ${DB_USER:?Configura DB_USER}
-      DB_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD}
+      DB_USER: ${APP_DB_USER:?Configura APP_DB_USER}
+      DB_PASSWORD: ${APP_DB_PASSWORD:?Configura APP_DB_PASSWORD}
       NODE_ENV: production
       BACKEND_PORT: "3000"
       JWT_SECRET: ${JWT_SECRET:?Configura JWT_SECRET}
@@ -44,12 +125,15 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:?Configura CORS_ORIGIN}
       FRONTEND_URL: ${FRONTEND_URL:?Configura FRONTEND_URL}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
-      ADMIN_BOOTSTRAP_CODE: ${ADMIN_BOOTSTRAP_CODE:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_CALLBACK_URL: ${GOOGLE_CALLBACK_URL:-}
+      FILE_ENCRYPTION_KEY: ${FILE_ENCRYPTION_KEY:-}
+      extensiones_permitidas: ${extensiones_permitidas:-png,jpeg,pdf}
+      max_size: ${max_size:-10}
       ANALITICA_URL: http://analitica:8000
       LEGACY_SALES_FILE: /app/docs/Productos.xlsx
+      PRODUCTOS_UPLOAD_DIR: /app/uploads/productos
       MINIO_ENDPOINT: http://minio:9000
       MINIO_BUCKET: ${MINIO_BUCKET:-productos}
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?Configura MINIO_ACCESS_KEY}
@@ -57,15 +141,27 @@ services:
       MINIO_CREATE_BUCKET: ${MINIO_CREATE_BUCKET:-true}
     volumes:
       - ./docs/Productos.xlsx:/app/docs/Productos.xlsx:ro
+      - product_images:/app/uploads/productos
     depends_on:
       postgres:
         condition: service_healthy
       minio:
         condition: service_started
+      db-roles:
+        condition: service_completed_successfully
+      product-images-init:
+        condition: service_completed_successfully
     networks:
       default:
         aliases:
           - tienda-ucn-api
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
 
   frontend:
     build:
@@ -78,6 +174,13 @@ services:
       default:
         aliases:
           - tienda-ucn-web
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
 
   analitica:
     build:
@@ -88,11 +191,23 @@ services:
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_NAME: ${DB_NAME:?Configura DB_NAME}
-      DB_USER: ${DB_USER:?Configura DB_USER}
-      DB_PASSWORD: ${DB_PASSWORD:?Configura DB_PASSWORD}
+      DB_USER: ${ANALYTICS_DB_USER:-tienda_analytics}
+      DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:?Configura ANALYTICS_DB_PASSWORD}
+      ANALYTICS_DB_USER: ${ANALYTICS_DB_USER:-tienda_analytics}
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:?Configura ANALYTICS_DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Configura JWT_SECRET}
     depends_on:
       postgres:
         condition: service_healthy
+      db-roles:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
 
   nginx:
     build:
@@ -102,10 +217,23 @@ services:
         FRONTEND_HOST: tienda-ucn-web
         BACKEND_HOST: tienda-ucn-api
     restart: unless-stopped
+    volumes:
+      - product_images:/usr/share/nginx/html/productos:ro
     depends_on:
       - frontend
       - backend
+      - product-images-init
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+      - CHOWN
+      - SETGID
+      - SETUID
 
 volumes:
   db_data:
   minio_data:
+  product_images:

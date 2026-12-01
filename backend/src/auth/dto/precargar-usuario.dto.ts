@@ -1,10 +1,12 @@
-import { IsEmail, MaxLength } from 'class-validator';
+import { IsBoolean, IsEmail, MaxLength } from 'class-validator';
 import { Transform } from 'class-transformer';
-import { AdminRolDto } from './admin-rol.dto';
 
-export class PrecargarUsuarioDto extends AdminRolDto {
+export class PrecargarUsuarioDto {
   @Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value)
   @IsEmail()
   @MaxLength(100)
   email!: string;
+
+  @IsBoolean()
+  esAdmin!: boolean;
 }

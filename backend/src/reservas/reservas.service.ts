@@ -9,17 +9,22 @@ import { Usuario } from '../auth/usuario.entity';
 import { VarianteProducto } from '../productos/variante-producto.entity';
 import { EstadoReserva } from './estado-reserva.enum';
 import { ItemReserva } from './item-reserva.entity';
+import { HorarioVenta } from './horario-venta.entity';
 import { Reserva } from './reserva.entity';
 import { CrearReservaDto } from './reservas.dto';
 import { paginate } from '../common/pagination';
+import {
+  fechaYHoraEnSantiago,
+  horarioComienzaEnFuturo,
+} from './horarios-venta.util';
 
 const relacionesReserva = {
   usuario: true,
+  horarioVenta: { vendedor: true },
   items: { variante: { producto: true } },
 } as const;
 
-const estadosFinales = new Set([
-  EstadoReserva.RETIRADA,
+const estadosConStockLiberado = new Set([
   EstadoReserva.CANCELADA,
   EstadoReserva.VENCIDA,
 ]);
@@ -57,6 +62,27 @@ export class ReservasService {
         where: { uid },
       });
       if (!usuario) throw new NotFoundException('Usuario no encontrado');
+
+      const horario = await manager.getRepository(HorarioVenta).findOne({
+        where: { idHorario: dto.idHorario },
+        relations: { vendedor: true },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (
+        !horario ||
+        !horario.activo ||
+        !horario.vendedor.activo ||
+        horario.fecha !== dto.fechaRetiro ||
+        !horarioComienzaEnFuturo(
+          horario.fecha,
+          horario.horaInicio.slice(0, 5),
+          fechaYHoraEnSantiago(),
+        )
+      ) {
+        throw new BadRequestException(
+          'El horario seleccionado ya no está disponible para esa fecha',
+        );
+      }
 
       const variantes = new Map<number, VarianteProducto>();
       for (const idVariante of [...ids].sort((a, b) => a - b)) {
@@ -107,8 +133,10 @@ export class ReservasService {
           codigoReserva: `RES-${randomUUID().replace(/-/g, '').slice(0, 20).toUpperCase()}`,
           uid: usuario.uid,
           usuario,
-          fechaRetiro: dto.fechaRetiro,
-          bloqueHorario: dto.bloqueHorario?.trim() || null,
+          fechaRetiro: horario.fecha,
+          idHorario: horario.idHorario,
+          horarioVenta: horario,
+          bloqueHorario: `${horario.horaInicio.slice(0, 5)}-${horario.horaTermino.slice(0, 5)}`,
           observaciones: dto.observaciones?.trim() || null,
           estado: EstadoReserva.PENDIENTE,
           total,
@@ -172,6 +200,41 @@ export class ReservasService {
     return paginate(reservas, page, limit);
   }
 
+  async listarParaVendedor(uid: number) {
+    const reservas = await this.dataSource.getRepository(Reserva).find({
+      where: { horarioVenta: { vendedor: { usuario: { uid } } } },
+      relations: relacionesReserva,
+      order: { fechaCreacion: 'DESC' },
+    });
+    return reservas.map((reserva) => this.serializar(reserva, true));
+  }
+
+  async listarParaVendedorPaginado(
+    uid: number,
+    page?: string,
+    limit?: string,
+    search = '',
+    estado = '',
+    orden = 'proxima',
+  ) {
+    const consulta = search.trim().toLocaleLowerCase('es-CL');
+    const reservas = (await this.listarParaVendedor(uid))
+      .filter((reserva) => {
+        const coincideTexto =
+          !consulta ||
+          `${reserva.codigoReserva} ${reserva.usuario?.nombre ?? ''} ${reserva.usuario?.email ?? ''}`
+            .toLocaleLowerCase('es-CL')
+            .includes(consulta);
+        return coincideTexto && (!estado || reserva.estado === estado);
+      })
+      .sort((a, b) => {
+        const fecha = a.fechaRetiro.localeCompare(b.fechaRetiro);
+        if (fecha !== 0) return orden === 'lejana' ? -fecha : fecha;
+        return b.fechaCreacion.getTime() - a.fechaCreacion.getTime();
+      });
+    return paginate(reservas, page, limit);
+  }
+
   async cancelarPropia(uid: number, idReserva: number) {
     return this.dataSource
       .transaction(async (manager) => {
@@ -217,13 +280,55 @@ export class ReservasService {
           EstadoReserva.CANCELADA,
           EstadoReserva.VENCIDA,
         ],
-        [EstadoReserva.RETIRADA]: [],
+        [EstadoReserva.RETIRADA]: [EstadoReserva.CANCELADA],
         [EstadoReserva.CANCELADA]: [],
         [EstadoReserva.VENCIDA]: [],
       };
       if (!permitidos[reserva.estado].includes(estado)) {
         throw new BadRequestException(
           `No se puede cambiar una reserva ${reserva.estado} a ${estado}`,
+        );
+      }
+
+      await this.cambiarEstado(manager, reserva, estado);
+    });
+
+    return this.obtenerDetalle(idReserva);
+  }
+
+  async actualizarEstadoVendedor(
+    uid: number,
+    idReserva: number,
+    estado: EstadoReserva,
+  ) {
+    await this.dataSource.transaction(async (manager) => {
+      const reserva = await manager
+        .getRepository(Reserva)
+        .createQueryBuilder('reserva')
+        .innerJoin('reserva.horarioVenta', 'horario')
+        .innerJoin('horario.vendedor', 'vendedor')
+        .where('reserva.id_reserva = :idReserva', { idReserva })
+        .andWhere('vendedor.uid = :uid', { uid })
+        .setLock('pessimistic_write')
+        .getOne();
+      if (!reserva) throw new NotFoundException('Reserva no encontrada');
+      if (reserva.estado === estado) return;
+
+      const estadosPermitidos: Partial<Record<EstadoReserva, EstadoReserva[]>> =
+        {
+          [EstadoReserva.PENDIENTE]: [
+            EstadoReserva.LISTA_PARA_RETIRO,
+            EstadoReserva.RETIRADA,
+          ],
+          [EstadoReserva.LISTA_PARA_RETIRO]: [EstadoReserva.RETIRADA],
+          [EstadoReserva.RETIRADA]: [
+            EstadoReserva.PENDIENTE,
+            EstadoReserva.LISTA_PARA_RETIRO,
+          ],
+        };
+      if (!estadosPermitidos[reserva.estado]?.includes(estado)) {
+        throw new BadRequestException(
+          'El vendedor solo puede completar o deshacer la entrega de sus reservas',
         );
       }
 
@@ -240,7 +345,7 @@ export class ReservasService {
   ) {
     if (
       [EstadoReserva.CANCELADA, EstadoReserva.VENCIDA].includes(estado) &&
-      !estadosFinales.has(reserva.estado)
+      !estadosConStockLiberado.has(reserva.estado)
     ) {
       await this.devolverStock(manager, reserva.idReserva);
     }
@@ -300,6 +405,17 @@ export class ReservasService {
           }
         : {}),
       fechaRetiro: reserva.fechaRetiro,
+      horario: reserva.horarioVenta
+        ? {
+            idHorario: reserva.horarioVenta.idHorario,
+            horaInicio: reserva.horarioVenta.horaInicio.slice(0, 5),
+            horaTermino: reserva.horarioVenta.horaTermino.slice(0, 5),
+            vendedor: {
+              idVendedor: reserva.horarioVenta.vendedor.idVendedor,
+              nombre: reserva.horarioVenta.vendedor.nombre,
+            },
+          }
+        : null,
       bloqueHorario: reserva.bloqueHorario,
       observaciones: reserva.observaciones,
       estado: reserva.estado,

@@ -2,9 +2,14 @@ import os
 from datetime import date, datetime
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query, Request
 import psycopg
 from psycopg.rows import dict_row
+from analytics import _authorized
+from analytics import ingresos as analytics_ingresos
+from analytics import prediccion as analytics_prediccion
+from analytics import resumen as analytics_resumen
+from config_secrets import get_secret
 
 app = FastAPI(title="Analitica Tienda UCN")
 
@@ -28,7 +33,8 @@ def _estado(stock: int) -> str:
 
 def _configuracion_db() -> dict[str, Any]:
     requeridas = ("DB_NAME", "DB_USER", "DB_PASSWORD")
-    faltantes = [nombre for nombre in requeridas if not os.environ.get(nombre)]
+    valores = {nombre: get_secret(nombre) for nombre in requeridas}
+    faltantes = [nombre for nombre, valor in valores.items() if not valor]
     if faltantes:
         raise RuntimeError(f"Faltan variables de base de datos: {', '.join(faltantes)}")
     return {
@@ -36,7 +42,7 @@ def _configuracion_db() -> dict[str, Any]:
         "port": int(os.environ.get("DB_PORT", "5432")),
         "dbname": os.environ["DB_NAME"],
         "user": os.environ["DB_USER"],
-        "password": os.environ["DB_PASSWORD"],
+        "password": valores["DB_PASSWORD"],
         "connect_timeout": 5,
         "row_factory": dict_row,
     }
@@ -194,7 +200,8 @@ def estado():
 
 
 @app.get("/resumen")
-def resumen():
+def resumen(request: Request):
+    _authorized(request)
     try:
         productos, variantes, ventas, tac = _leer_datos()
     except (psycopg.Error, RuntimeError, ValueError) as exc:
@@ -268,7 +275,8 @@ def resumen():
 
 
 @app.get("/registro-ventas")
-def registro_ventas():
+def registro_ventas(request: Request):
+    _authorized(request)
     try:
         _, _, ventas, _ = _leer_datos()
         return [
@@ -289,3 +297,36 @@ def registro_ventas():
         ]
     except (psycopg.Error, RuntimeError, ValueError) as exc:
         raise HTTPException(status_code=503, detail=f"No se pudo consultar el registro de ventas en la base de datos: {exc}") from exc
+
+
+@app.get("/analytics/ingresos")
+def analytics_ingresos_endpoint(
+    request: Request,
+    meses_hist: int = Query(default=12, ge=1, le=60),
+    categoria: str | None = Query(default=None, max_length=50),
+    producto_id: str | None = Query(default=None, max_length=15),
+):
+    _authorized(request)
+    return analytics_ingresos(meses_hist, categoria, producto_id)
+
+
+@app.get("/analytics/prediccion")
+def analytics_prediccion_endpoint(
+    request: Request,
+    meses: int = Query(default=3, ge=1, le=24),
+    categoria: str | None = Query(default=None, max_length=50),
+    producto_id: str | None = Query(default=None, max_length=15),
+):
+    _authorized(request)
+    return analytics_prediccion(meses, categoria, producto_id)
+
+
+@app.get("/analytics/resumen")
+def analytics_resumen_endpoint(
+    request: Request,
+    meses: int = Query(default=3, ge=1, le=24),
+    categoria: str | None = Query(default=None, max_length=50),
+    producto_id: str | None = Query(default=None, max_length=15),
+):
+    _authorized(request)
+    return analytics_resumen(meses, categoria, producto_id)

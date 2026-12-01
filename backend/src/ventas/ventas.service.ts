@@ -12,9 +12,13 @@ import { resolve } from 'node:path';
 import { Cliente } from '../clientes/cliente.entity';
 import { Factura } from '../facturacion/factura.entity';
 import { Salida } from '../facturacion/salida.entity';
+import { ArchivosService } from '../common/archivos.service';
+import { ArchivoSubido } from '../common/archivos.types';
 import { VarianteProducto } from '../productos/variante-producto.entity';
+import { VendedorBiblioteca } from '../reservas/vendedor-biblioteca.entity';
 import { DocumentoTac } from './documento-tac.entity';
 import { paginate } from '../common/pagination';
+import { patronBusqueda } from '../common/paginacion';
 import {
   ActualizarDocumentoTacDto,
   CrearDocumentoTacDto,
@@ -70,13 +74,17 @@ type DocumentoTacDetalle = {
   firmaVendedor: DocumentoTac['firmaVendedor'];
   estado: 'Aprobado' | 'Pendiente' | 'Rechazado';
   tieneVenta: boolean;
+  tieneArchivoPdf: boolean;
 };
 
 @Injectable()
 export class VentasService implements OnModuleInit {
   private readonly logger = new Logger(VentasService.name);
 
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly archivosService: ArchivosService,
+  ) {}
 
   async onModuleInit(): Promise<void> {
     const rutaExcel = this.obtenerRutaExcelHistorico();
@@ -407,6 +415,21 @@ export class VentasService implements OnModuleInit {
 
   async registrarVenta(dto: RegistrarVentaDto) {
     return this.dataSource.transaction(async (manager) => {
+      const vendedor = dto.idVendedor
+        ? await manager.getRepository(VendedorBiblioteca).findOne({
+            where: { idVendedor: dto.idVendedor, activo: true },
+            relations: { usuario: true },
+          })
+        : null;
+      if (dto.idVendedor && !vendedor?.usuario) {
+        throw new NotFoundException('Vendedor no encontrado o inactivo');
+      }
+      if (dto.tipoVenta === 'normal' && !vendedor) {
+        throw new BadRequestException(
+          'Selecciona el vendedor responsable de la venta',
+        );
+      }
+
       const varianteRepository = manager.getRepository(VarianteProducto);
       const variante = await varianteRepository.findOne({
         where: { sku: dto.sku },
@@ -460,6 +483,7 @@ export class VentasService implements OnModuleInit {
           metodoPago: dto.metodoPago,
           tipoVenta: esTac ? 'tac' : 'normal',
           documento,
+          vendedorResponsable: vendedor,
           observaciones: dto.observaciones?.trim() || null,
           fecha: dto.fecha ? new Date(dto.fecha) : undefined,
           total,
@@ -486,6 +510,34 @@ export class VentasService implements OnModuleInit {
         total,
       };
     });
+  }
+
+  async buscarVendedoresVenta(q: string) {
+    const patron = patronBusqueda(q);
+    if (!patron) return [];
+
+    const vendedores = await this.dataSource
+      .getRepository(VendedorBiblioteca)
+      .createQueryBuilder('vendedor')
+      .innerJoinAndSelect('vendedor.usuario', 'usuario')
+      .select([
+        'vendedor.idVendedor',
+        'vendedor.nombre',
+        'usuario.uid',
+        'usuario.nombre',
+        'usuario.email',
+      ])
+      .where('vendedor.activo = true')
+      .andWhere('usuario.email ILIKE :patron', { patron })
+      .orderBy('usuario.email', 'ASC')
+      .take(8)
+      .getMany();
+
+    return vendedores.map((vendedor) => ({
+      idVendedor: vendedor.idVendedor,
+      nombre: vendedor.usuario?.nombre ?? vendedor.nombre,
+      email: vendedor.usuario?.email ?? '',
+    }));
   }
 
   private async obtenerDetalleTac(idTac: number): Promise<DocumentoTacDetalle> {
@@ -518,6 +570,7 @@ export class VentasService implements OnModuleInit {
       firmaVendedor: d.firmaVendedor,
       estado: estadoTac(d.firmaComprador, d.firmaVendedor),
       tieneVenta,
+      tieneArchivoPdf: d.archivoPdfDisponible,
     };
   }
 
@@ -558,6 +611,7 @@ export class VentasService implements OnModuleInit {
       firmaVendedor: d.firmaVendedor,
       estado: estadoTac(d.firmaComprador, d.firmaVendedor),
       tieneVenta: idsVinculados.has(d.idTac),
+      tieneArchivoPdf: d.archivoPdfDisponible,
     }));
   }
 
@@ -587,7 +641,14 @@ export class VentasService implements OnModuleInit {
     return { ...pagina, summary: resumen };
   }
 
-  async crearDocumentoTac(dto: CrearDocumentoTacDto) {
+  async crearDocumentoTac(dto: CrearDocumentoTacDto, archivo?: ArchivoSubido) {
+    if (!archivo) {
+      throw new BadRequestException(
+        'Debes adjuntar el archivo PDF del documento TAC.',
+      );
+    }
+    const archivoPdf = this.archivosService.cifrarPdf(archivo);
+
     const variante = await this.dataSource
       .getRepository(VarianteProducto)
       .findOne({
@@ -612,12 +673,21 @@ export class VentasService implements OnModuleInit {
         responsable: dto.responsable?.trim() || null,
         firmaComprador: dto.firmaComprador ?? 'Pendiente',
         firmaVendedor: dto.firmaVendedor ?? 'Pendiente',
+        archivoPdf,
+        archivoPdfDisponible: true,
       }),
     );
     return this.obtenerDetalleTac(documento.idTac);
   }
 
-  async actualizarDocumentoTac(idTac: number, dto: ActualizarDocumentoTacDto) {
+  async actualizarDocumentoTac(
+    idTac: number,
+    dto: ActualizarDocumentoTacDto,
+    archivo?: ArchivoSubido,
+  ) {
+    const archivoPdf = archivo
+      ? this.archivosService.cifrarPdf(archivo)
+      : undefined;
     await this.dataSource.transaction(async (manager) => {
       const repo = manager.getRepository(DocumentoTac);
       const documento = await repo.findOne({
@@ -659,10 +729,30 @@ export class VentasService implements OnModuleInit {
         documento.firmaComprador = dto.firmaComprador;
       if (dto.firmaVendedor !== undefined)
         documento.firmaVendedor = dto.firmaVendedor;
+      if (archivoPdf) {
+        documento.archivoPdf = archivoPdf;
+        documento.archivoPdfDisponible = true;
+      }
       documento.total = documento.cantidad * documento.precioTac;
       await repo.save(documento);
     });
     return this.obtenerDetalleTac(idTac);
+  }
+
+  async obtenerArchivoTac(idTac: number): Promise<Buffer> {
+    const documento = await this.dataSource
+      .getRepository(DocumentoTac)
+      .createQueryBuilder('d')
+      .addSelect('d.archivoPdf')
+      .where('d.id_tac = :idTac', { idTac })
+      .getOne();
+    if (!documento) throw new NotFoundException('Documento TAC no encontrado');
+    if (!documento.archivoPdfDisponible || !documento.archivoPdf) {
+      throw new NotFoundException(
+        'Este documento TAC no tiene un PDF adjunto.',
+      );
+    }
+    return this.archivosService.descifrarPdf(documento.archivoPdf);
   }
 
   async eliminarDocumentoTac(idTac: number) {

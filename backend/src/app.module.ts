@@ -11,10 +11,15 @@ import { DashboardModule } from './dashboard/dashboard.module';
 import { VentasModule } from './ventas/ventas.module';
 import { ExportModule } from './export/export.module';
 import { ReservasModule } from './reservas/reservas.module';
+import { ArchivosModule } from './common/archivos.module';
+import { AnalistaModule } from './analista/analista.module';
+import { getRequiredConfigSecret } from './common/security/config-secrets';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
+    ArchivosModule,
+    AnalistaModule,
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
@@ -22,7 +27,7 @@ import { ReservasModule } from './reservas/reservas.module';
         host: config.getOrThrow<string>('DB_HOST'),
         port: config.get<number>('DB_PORT', 5432),
         username: config.getOrThrow<string>('DB_USER'),
-        password: config.getOrThrow<string>('DB_PASSWORD'),
+        password: getRequiredConfigSecret(config, 'DB_PASSWORD'),
         database: config.getOrThrow<string>('DB_NAME'),
         autoLoadEntities: true,
         synchronize: false,

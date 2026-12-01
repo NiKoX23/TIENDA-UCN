@@ -15,7 +15,7 @@ export interface LineaReserva {
 
 export interface DatosCrearReserva {
   fechaRetiro: string;
-  bloqueHorario?: string;
+  idHorario: number;
   observaciones?: string;
   lineas: LineaReserva[];
 }
@@ -46,6 +46,15 @@ export interface Reserva {
     email: string;
   };
   fechaRetiro: string;
+  horario: {
+    idHorario: number;
+    horaInicio: string;
+    horaTermino: string;
+    vendedor: {
+      idVendedor: number;
+      nombre: string;
+    };
+  } | null;
   bloqueHorario: string | null;
   observaciones: string | null;
   estado: EstadoReserva;
@@ -86,12 +95,43 @@ export async function listarReservasPropiasPagina(page: number, limit: number): 
   return data;
 }
 
+export async function listarReservasVendedor(): Promise<Reserva[]> {
+  const { data } = await api.get<Reserva[]>('/reservas/vendedor/mias');
+  return data;
+}
+
+export async function listarReservasVendedorPagina(
+  page: number,
+  limit: number,
+  filters: { search?: string; estado?: string; orden?: string } = {},
+): Promise<PaginatedResponse<Reserva>> {
+  const { data } = await api.get<PaginatedResponse<Reserva>>(
+    '/reservas/vendedor/mias/paginado',
+    { params: { page, limit, ...filters } },
+  );
+  return data;
+}
+
 export async function cambiarEstadoReserva(
   idReserva: number,
   estado: EstadoReserva,
 ): Promise<Reserva> {
   const { data } = await api.patch<Reserva>(
     `/reservas/admin/${idReserva}/estado`,
+    { estado },
+  );
+  return data;
+}
+
+export async function cambiarEstadoReservaVendedor(
+  idReserva: number,
+  estado: Extract<
+    EstadoReserva,
+    'PENDIENTE' | 'LISTA_PARA_RETIRO' | 'RETIRADA'
+  >,
+): Promise<Reserva> {
+  const { data } = await api.patch<Reserva>(
+    `/reservas/vendedor/${idReserva}/estado`,
     { estado },
   );
   return data;

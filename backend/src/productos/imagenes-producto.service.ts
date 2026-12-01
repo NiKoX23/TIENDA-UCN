@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'minio';
+import { getOptionalEnvironmentSecret } from '../common/security/config-secrets';
 
 export const LIMITE_IMAGEN = 5 * 1024 * 1024;
 const formatos = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
@@ -32,7 +33,9 @@ export class ImagenesProductoService {
 
   private obtenerCliente() {
     if (this.cliente) return this.cliente;
-    const { MINIO_ENDPOINT, MINIO_ACCESS_KEY, MINIO_SECRET_KEY } = process.env;
+    const MINIO_ENDPOINT = process.env.MINIO_ENDPOINT;
+    const MINIO_ACCESS_KEY = getOptionalEnvironmentSecret('MINIO_ACCESS_KEY');
+    const MINIO_SECRET_KEY = getOptionalEnvironmentSecret('MINIO_SECRET_KEY');
     if (!MINIO_ENDPOINT || !MINIO_ACCESS_KEY || !MINIO_SECRET_KEY) {
       throw new ServiceUnavailableException('El almacenamiento de imágenes no está configurado.');
     }

@@ -12,11 +12,10 @@ yarn-debug.log*
 yarn-error.log*
 lerna-debug.log*
 
-.env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env*
+!.env.example
+/letsencrypt/
+/.secrets/
 
 __pycache__/
 *.py[cod]
@@ -59,7 +58,9 @@ package*.json
 
 /docs/
 !/docs/
+/docs/*
 !/docs/DB.sql
+!/docs/catalogo.sql
 catalogo.xlsx
 *catalogo.xlsx
 Inventario.xlsx

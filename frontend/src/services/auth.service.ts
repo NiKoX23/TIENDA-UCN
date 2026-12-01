@@ -5,6 +5,7 @@ export interface Usuario {
     nombre: string;
     email: string;
     esAdmin: boolean;
+    esVendedor: boolean;
 }
 
 const coloresAvatar = [
@@ -46,8 +47,8 @@ export async function login(email: string, password: string): Promise<Usuario> {
     return data.usuario;
 }
 
-export async function register(nombre: string, email: string, password: string, codigoActivacion?: string): Promise<Usuario> {
-    const { data } = await api.post('/auth/register', { nombre, email, password, codigoActivacion });
+export async function register(nombre: string, email: string, password: string): Promise<Usuario> {
+    const { data } = await api.post('/auth/register', { nombre, email, password });
     return data.usuario;
 }
 

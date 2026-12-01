@@ -7,7 +7,7 @@ import {
     ajustarStock,
     actualizarVariante,
     agregarVariante,
-        type ActualizarVariantePayload,
+    type ActualizarVariantePayload,
     actualizarProducto,
     crearProducto,
     crearCategoria,
@@ -24,6 +24,7 @@ import PaginationControls from '../components/PaginationControls';
 import InputCLP from '../components/InputCLP';
 import type { PaginatedResponse } from '../services/pagination';
 import { exportarInventario } from '../services/export.service';
+import AdminSectionHeader from '../components/AdminSectionHeader';
 
 const inputCls =
     'admin-form-field w-full rounded-xl px-3 py-2 text-sm outline-none focus:border-violet-400/60';
@@ -44,7 +45,12 @@ function mensajeError(e: unknown): string {
     if (axios.isAxiosError(e)) {
         const msg = (e.response?.data as { message?: string | string[] })?.message;
         if (Array.isArray(msg)) return msg.join(', ');
-        if (msg) return msg;
+        if (msg) {
+            if (msg.toLowerCase() === 'file too large') {
+                return 'El archivo supera el tamaño máximo permitido.';
+            }
+            return msg;
+        }
     }
     return 'Ocurrió un error inesperado.';
 }
@@ -155,9 +161,10 @@ interface ModalProps {
     onCerrar: () => void;
     children: ReactNode;
     amplio?: boolean;
+    ancho?: 'max-w-md' | 'max-w-2xl';
 }
 
-function Modal({ titulo, onCerrar, children, amplio = false }: ModalProps) {
+function Modal({ titulo, onCerrar, children, amplio = false, ancho = 'max-w-md' }: ModalProps) {
     return createPortal(
         <div
             className="fixed inset-0 z-[150] grid place-items-center overflow-y-auto bg-slate-950/65 p-4 backdrop-blur-md"
@@ -167,11 +174,12 @@ function Modal({ titulo, onCerrar, children, amplio = false }: ModalProps) {
                 role="dialog"
                 aria-modal="true"
                 aria-label={titulo}
-                className={`theme-dark-surface my-auto flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl ${amplio ? 'max-w-3xl' : 'max-w-md'}`}
+                className={`admin-product-modal theme-dark-surface my-auto flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl ${amplio ? 'max-w-3xl' : ancho}`}
                 onClick={(e) => e.stopPropagation()}
             >
                 <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] px-5 py-4 sm:px-7">
-                    <h2 className="text-lg font-extrabold tracking-tight text-[var(--text)]">{titulo}</h2>
+                    <span className="admin-modal-accent" aria-hidden="true" />
+                    <h2 className="flex-1 text-lg font-extrabold tracking-tight text-[var(--text)]">{titulo}</h2>
                     <button type="button" className={botonSecundarioCls} onClick={onCerrar} aria-label="Cerrar formulario">Cerrar</button>
                 </div>
                 {amplio ? children : <div className="min-h-0 overflow-y-auto px-5 pb-5 sm:px-7 sm:pb-7">{children}</div>}
@@ -1011,7 +1019,7 @@ export default function InventarioTab() {
 
         return (
             <div className="overflow-x-auto border-t border-slate-400/10 bg-slate-500/[0.035] px-4 py-3">
-                <table className="w-full min-w-[560px] text-center text-xs">
+                <table className="vcm-admin-table vcm-admin-table--variants w-full min-w-[560px] text-center text-xs">
                     <thead className="text-center text-[11px] uppercase tracking-wider text-[var(--text-soft)]">
                         <tr>
                             {tieneTalla && <th className="px-3 py-2 font-medium">Talla</th>}
@@ -1068,9 +1076,9 @@ export default function InventarioTab() {
 
     return (
         <div className="mt-6 space-y-5">
-            <section aria-label="Resumen del inventario" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <section aria-label="Resumen del inventario" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {[
-                    { etiqueta: 'Productos', valor: grupos.length.toLocaleString('es-CL') },
+                    { etiqueta: 'Productos', valor: paginaInventario.total.toLocaleString('es-CL') },
                     { etiqueta: 'Variantes críticas', valor: variantesCriticas.toLocaleString('es-CL') },
                     { etiqueta: 'Stock total', valor: stockTotal.toLocaleString('es-CL') },
                     { etiqueta: 'Valor del inventario', valor: formatearCLP(valorInventario) },
@@ -1079,20 +1087,26 @@ export default function InventarioTab() {
                 </div>)}
             </section>
 
-            <section aria-label="Herramientas de inventario" className="flex flex-wrap items-center gap-2">
-                <input aria-label="Buscar por nombre o SKU" value={busqueda} onChange={(e) => cambiarFiltro(setBusqueda, e.target.value)} placeholder="Buscar producto o SKU" className={`${inputCls} min-w-[210px] flex-1 rounded-md`} />
-                <select aria-label="Filtrar por categoría" value={categoriaFiltro} onChange={(e) => cambiarFiltro(setCategoriaFiltro, e.target.value)} className={`${inputCls} w-full rounded-md sm:w-auto`}>
-                    <option value="">Todas las categorías</option>{categorias.map((categoria) => <option key={categoria.idCategoria} value={categoria.nombre}>{categoria.nombre}</option>)}
-                </select>
-                <select aria-label="Filtrar por estado de stock" value={estadoFiltro} onChange={(e) => cambiarFiltro(setEstadoFiltro, e.target.value)} className={`${inputCls} w-full rounded-md sm:w-auto`}>
-                    <option value="">Todos los estados</option><option value="AGOTADO">Agotado</option><option value="CRITICO">Crítico</option><option value="BAJO">Bajo</option><option value="NORMAL">Normal</option>
-                </select>
+            <section aria-label="Herramientas de inventario" className="mt-2">
+            <AdminSectionHeader titulo="Inventario" className="admin-inventory-section-header">
+                <div className="admin-inventory-actions">
                 <button type="button" className={`${botonSecundarioCls} rounded-md`} onClick={() => void manejarExportar()} disabled={exportando}>
                     {exportando ? 'Exportando...' : 'Exportar Excel'}
                 </button>
                 <button type="button" className={`${botonPrimarioCls} rounded-md`} onClick={() => abrirModal('producto')}>Nuevo producto</button>
                 <button type="button" className={`${botonSecundarioCls} rounded-md`} onClick={() => void recargar()}>Refrescar</button>
-                <p aria-live="polite" className="w-full text-xs text-slate-400 sm:ml-auto sm:w-auto">{paginaInventario.total} {paginaInventario.total === 1 ? 'producto' : 'productos'}</p>
+                </div>
+            </AdminSectionHeader>
+            <div className="admin-inventory-filterbar">
+                <input aria-label="Buscar por nombre o SKU" value={busqueda} onChange={(e) => cambiarFiltro(setBusqueda, e.target.value)} placeholder="Buscar producto o SKU" className={`${inputCls} admin-inventory-filterbar__search rounded-md`} />
+                <select aria-label="Filtrar por categoría" value={categoriaFiltro} onChange={(e) => cambiarFiltro(setCategoriaFiltro, e.target.value)} className={`${inputCls} rounded-md`}>
+                    <option value="">Todas las categorías</option>{categorias.map((categoria) => <option key={categoria.idCategoria} value={categoria.nombre}>{categoria.nombre}</option>)}
+                </select>
+                <select aria-label="Filtrar por estado de stock" value={estadoFiltro} onChange={(e) => cambiarFiltro(setEstadoFiltro, e.target.value)} className={`${inputCls} rounded-md`}>
+                    <option value="">Todos los estados</option><option value="AGOTADO">Agotado</option><option value="CRITICO">Crítico</option><option value="BAJO">Bajo</option><option value="NORMAL">Normal</option>
+                </select>
+                <p aria-live="polite" className="admin-inventory-filterbar__count">{paginaInventario.total} {paginaInventario.total === 1 ? 'producto' : 'productos'}</p>
+            </div>
             </section>
 
             {error && (
@@ -1107,20 +1121,21 @@ export default function InventarioTab() {
                     {[0, 1, 2, 3].map((fila) => <div key={fila} className="ucn-skeleton h-12 w-full" />)}
                 </div>
             ) : (
-                <div className="overflow-x-auto rounded-lg border border-slate-400/15 bg-slate-950/10">
-                    <table className="hidden w-full min-w-[760px] table-fixed text-left text-sm md:table">
+                <>
+                <div className="vcm-admin-table-shell overflow-x-auto rounded-lg border border-slate-400/15 bg-slate-950/10">
+                    <table className="vcm-admin-table vcm-admin-table--inventory hidden w-full min-w-[760px] table-fixed text-left text-sm md:table">
                         <colgroup>
-                            <col className="w-[30%] min-w-[200px]" />
-                            <col className="hidden w-[10%] xl:table-column" />
-                            <col className="w-[20%] min-w-[140px]" />
-                            <col className="w-[16%] min-w-[120px]" />
-                            <col className="w-[12%] min-w-[110px]" />
-                            <col className="w-[12%] min-w-[150px]" />
+                            <col className="w-[26%] min-w-[190px]" />
+                            <col className="w-[10%] min-w-[90px]" />
+                            <col className="w-[18%] min-w-[130px]" />
+                            <col className="w-[18%] min-w-[130px]" />
+                            <col className="w-[12%] min-w-[100px]" />
+                            <col className="w-[16%] min-w-[130px]" />
                         </colgroup>
                         <thead className="border-b border-slate-400/15 text-sm text-[var(--text-soft)]">
                             <tr>
                                 <th className="px-3 py-3 text-left font-medium">Producto</th>
-                                <th className="hidden px-3 py-3 text-center text-sm font-medium xl:table-cell">Variantes</th>
+                                <th className="px-3 py-3 text-center text-sm font-medium">Variantes</th>
                                 <th className="px-3 py-3 text-left font-medium">Stock</th>
                                 <th className="px-3 py-3 text-right font-medium">Precio de venta</th>
                                 <th className="px-3 py-3 text-center font-medium">Estado</th>
@@ -1148,7 +1163,7 @@ export default function InventarioTab() {
                                                     </button>
                                                 </div>
                                             </td>
-                                            <td className="hidden px-3 py-2 text-center text-sm text-slate-400 xl:table-cell">
+                                            <td className="px-3 py-2 text-center text-sm text-slate-400">
                                                 {numero(variantes.length)}
                                             </td>
                                             <td className="px-3 py-2">
@@ -1283,6 +1298,7 @@ export default function InventarioTab() {
                     </div>
                     {gruposFiltrados.length === 0 && <p className="px-4 py-10 text-center text-sm text-slate-400">{paginaInventario.total === 0 && !busqueda && !categoriaFiltro && !estadoFiltro ? 'Aún no hay productos en el inventario.' : 'No hay productos que coincidan con estos filtros.'}</p>}
                 </div>
+                </>
             )}
             {!cargando && <div className="overflow-hidden rounded-lg border border-slate-400/15 bg-slate-950/10"><PaginationControls page={paginaInventario.page} limit={paginaInventario.limit} total={paginaInventario.total} totalPages={paginaInventario.totalPages} onPageChange={setPagina} onLimitChange={(nuevoLimite) => { setPagina(1); setLimite(nuevoLimite); }} /></div>}
 

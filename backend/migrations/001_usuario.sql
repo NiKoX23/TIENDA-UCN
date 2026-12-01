@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS usuarios (
+    uid SERIAL PRIMARY KEY,
+    nombre VARCHAR(50) NOT NULL,
+    email VARCHAR(100) NOT NULL UNIQUE,
+    password_hash VARCHAR(60),
+    google_id VARCHAR(50) UNIQUE,
+    proveedor_auth VARCHAR(20) NOT NULL DEFAULT 'local',
+    es_admin BOOLEAN NOT NULL DEFAULT FALSE,
+    fecha_registro TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

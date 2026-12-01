@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import type { ItemCarrito } from '../hooks/useCarrito';
 import { formatearCLP } from '../utils/precio';
 import { imagenProducto } from '../utils/imagenProducto';
+import ImagenProducto from '../components/ImagenProducto';
 
 interface CarritoProps {
   abierto: boolean;
@@ -12,10 +13,7 @@ interface CarritoProps {
   onRestar: (idVariante: number) => void;
   onEliminar: (idVariante: number) => void;
   onCantidad: (idVariante: number, cantidad: number) => void;
-  onIrAPagar: () => void;
   onReservar: () => void;
-  errorCompra?: string;
-  procesandoCompra?: boolean;
   bloqueandoAcciones?: boolean;
 }
 
@@ -28,10 +26,7 @@ export default function Carrito({
   onRestar,
   onEliminar,
   onCantidad,
-  onIrAPagar,
   onReservar,
-  errorCompra = '',
-  procesandoCompra = false,
   bloqueandoAcciones = false,
 }: CarritoProps) {
   useEffect(() => {
@@ -85,7 +80,7 @@ export default function Carrito({
           <ul className="cart-items m-0 flex flex-1 list-none flex-col gap-2.5 overflow-y-auto">
             {items.map((item) => (
               <li className="cart-item flex items-center gap-3" key={item.idVariante}>
-                <img src={imagenProducto(item.imagen)} alt={item.nombre} className="cart-image h-14 w-14 shrink-0 rounded-xl object-contain" />
+                <ImagenProducto src={imagenProducto(item.imagen)} alt={item.nombre} className="cart-image h-14 w-14 shrink-0 rounded-xl object-contain" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -165,15 +160,8 @@ export default function Carrito({
               Verificando el stock actual...
             </p>
           )}
-          {errorCompra && <p className="vcm-alert text-xs" role="alert">{errorCompra}</p>}
-          <button type="button" className="cart-checkout" onClick={onIrAPagar} disabled={vacio || stockInsuficiente || procesandoCompra || bloqueandoAcciones}>
-            {procesandoCompra ? 'Procesando compra...' : <>Ir a pagar <span aria-hidden="true">→</span></>}
-          </button>
           <button type="button" className="cart-reserve" onClick={onReservar} disabled={vacio || stockInsuficiente || bloqueandoAcciones}>
             Reservar productos
-          </button>
-          <button type="button" className="cart-continue" onClick={onCerrar}>
-            Seguir comprando
           </button>
         </footer>
       </aside>

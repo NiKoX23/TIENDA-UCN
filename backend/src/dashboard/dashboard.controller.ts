@@ -1,4 +1,5 @@
-import { Controller, Get, UseGuards, Query } from '@nestjs/common';
+import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
 import { DashboardService } from './dashboard.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -12,6 +13,7 @@ export class DashboardController {
 
   @Get('resumen')
   obtenerResumen(
+    @Req() request: Request,
     @Query('productoPage') productoPage?: string,
     @Query('productoLimit') productoLimit?: string,
     @Query('productoSearch') productoSearch?: string,
@@ -22,11 +24,11 @@ export class DashboardController {
     @Query('alertaEstado') alertaEstado?: string,
     @Query('alertaOrder') alertaOrder?: string,
   ) {
-    return this.dashboardService.obtenerResumen({ productoPage, productoLimit, productoSearch, productoOrder, alertaPage, alertaLimit, alertaSearch, alertaEstado, alertaOrder });
+    return this.dashboardService.obtenerResumen(request, { productoPage, productoLimit, productoSearch, productoOrder, alertaPage, alertaLimit, alertaSearch, alertaEstado, alertaOrder });
   }
 
   @Get('registro-ventas')
-  obtenerRegistroVentas() {
-    return this.dashboardService.obtenerRegistroVentas();
+  obtenerRegistroVentas(@Req() request: Request) {
+    return this.dashboardService.obtenerRegistroVentas(request);
   }
 }

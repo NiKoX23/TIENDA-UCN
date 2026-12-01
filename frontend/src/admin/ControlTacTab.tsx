@@ -1,13 +1,20 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { formatearCLP } from '../utils/precio';
+import ArchivoUpload from '../components/ArchivoUpload';
+import {
+    obtenerConfiguracionArchivos,
+    type ConfiguracionArchivos,
+} from '../services/archivos.service';
+import { useListaPaginada } from '../hooks/useListaPaginada';
+import { listarDocumentosTacPaginado, obtenerResumenTac, type ResumenTac } from '../services/listados.service';
 import { listarInventario, type ItemInventario } from '../services/inventario.service';
 import {
     actualizarDocumentoTac,
     crearDocumentoTac,
     eliminarDocumentoTac,
-    listarDocumentosTacPagina,
+    urlArchivoDocumentoTac,
     type DocumentoTac,
     type FirmaEstado,
     type PayloadDocumentoTac,
@@ -15,7 +22,7 @@ import {
 import { exportarTac } from '../services/export.service';
 import PaginationControls from '../components/PaginationControls';
 import InputCLP from '../components/InputCLP';
-import type { PaginatedResponse } from '../services/pagination';
+import AdminSectionHeader from '../components/AdminSectionHeader';
 
 const inputCls =
     'tac-filter-input w-full';
@@ -30,7 +37,12 @@ function mensajeError(e: unknown): string {
     if (axios.isAxiosError(e)) {
         const msg = (e.response?.data as { message?: string | string[] })?.message;
         if (Array.isArray(msg)) return msg.join(', ');
-        if (msg) return msg;
+        if (msg) {
+            if (msg.toLowerCase() === 'file too large') {
+                return 'El archivo supera el tamaño máximo permitido.';
+            }
+            return msg;
+        }
     }
     return 'Ocurrió un error inesperado.';
 }
@@ -102,12 +114,9 @@ function datosFormulario(documento: DocumentoTac): FormularioDocumento {
 }
 
 export default function ControlTacTab() {
-    const [documentos, setDocumentos] = useState<DocumentoTac[]>([]);
-    const [paginaTac, setPaginaTac] = useState<PaginatedResponse<DocumentoTac>>({ items: [], page: 1, limit: 10, total: 0, totalPages: 1 });
-    const [pagina, setPagina] = useState(1);
+    const [resumen, setResumen] = useState<ResumenTac>({ total: 0, monto: 0, aprobados: 0, pendientes: 0, rechazados: 0 });
     const [limite, setLimite] = useState(10);
     const [inventario, setInventario] = useState<ItemInventario[]>([]);
-    const [cargando, setCargando] = useState(true);
     const [guardando, setGuardando] = useState(false);
     const [error, setError] = useState('');
     const [exito, setExito] = useState('');
@@ -119,6 +128,17 @@ export default function ControlTacTab() {
     const [formularioAbierto, setFormularioAbierto] = useState(false);
     const [modoEdicion, setModoEdicion] = useState(false);
     const [formulario, setFormulario] = useState<FormularioDocumento>(formularioVacio);
+    const [archivoPdf, setArchivoPdf] = useState<File | null>(null);
+    const [configuracionArchivos, setConfiguracionArchivos] = useState<ConfiguracionArchivos | null>(null);
+    const [errorConfiguracionArchivos, setErrorConfiguracionArchivos] = useState('');
+
+    // Filtros, orden y página se resuelven en el servidor; la búsqueda se envía tras una breve pausa.
+    const lista = useListaPaginada(listarDocumentosTacPaginado, {
+        filtros: { estado: filtroEstado, orden },
+        busqueda,
+        porPagina: limite,
+    });
+    const cargando = lista.cargando;
 
     const manejarExportar = async () => {
         try {
@@ -134,38 +154,47 @@ export default function ControlTacTab() {
         }
     };
 
-    const cargar = async () => {
+    const cargarResumen = async () => {
         try {
-            setError('');
-            const resultado = await listarDocumentosTacPagina(pagina, limite, { search: busqueda, estado: filtroEstado, orden });
-            setPaginaTac(resultado);
-            setDocumentos(resultado.items);
+            setResumen(await obtenerResumenTac());
         } catch (e) {
             setError(mensajeError(e));
-        } finally {
-            setCargando(false);
         }
+    };
+
+    const cargar = async () => {
+        setError('');
+        lista.recargar();
+        await cargarResumen();
     };
 
     useEffect(() => {
         let activo = true;
-        setCargando(true);
-        listarDocumentosTacPagina(pagina, limite, { search: busqueda, estado: filtroEstado, orden })
+        obtenerResumenTac()
             .then((datos) => {
-                if (!activo) return;
-                setPaginaTac(datos);
-                setDocumentos(datos.items);
+                if (activo) setResumen(datos);
             })
             .catch((e: unknown) => {
                 if (activo) setError(mensajeError(e));
-            })
-            .finally(() => {
-                if (activo) setCargando(false);
             });
         return () => {
             activo = false;
         };
-    }, [pagina, limite, busqueda, filtroEstado, orden]);
+    }, []);
+
+    useEffect(() => {
+        let activo = true;
+        obtenerConfiguracionArchivos()
+            .then((configuracion) => {
+                if (activo) setConfiguracionArchivos(configuracion);
+            })
+            .catch((e: unknown) => {
+                if (activo) setErrorConfiguracionArchivos(mensajeError(e));
+            });
+        return () => {
+            activo = false;
+        };
+    }, []);
 
     useEffect(() => {
         listarInventario()
@@ -187,52 +216,9 @@ export default function ControlTacTab() {
         };
     }, [formularioAbierto]);
 
-    const resumenCalculado = useMemo(() => {
-        return documentos.reduce(
-            (acc, d) => {
-                acc.monto += d.total;
-                if (d.estado === 'Aprobado') acc.aprobados += 1;
-                if (d.estado === 'Pendiente') acc.pendientes += 1;
-                if (d.estado === 'Rechazado') acc.rechazados += 1;
-                return acc;
-            },
-            { monto: 0, aprobados: 0, pendientes: 0, rechazados: 0 },
-        );
-    }, [documentos]);
-    const resumen = {
-        ...resumenCalculado,
-        ...(paginaTac.summary ?? {}),
-    };
-
-    const documentosFiltrados = useMemo(() => {
-        const termino = busqueda.trim().toLocaleLowerCase('es-CL');
-        return documentos
-            .filter((documento) => {
-                const texto = [
-                    documento.nTac,
-                    documento.producto,
-                    documento.codigoProducto,
-                    documento.sku,
-                    documento.talla,
-                    documento.color,
-                    documento.responsable,
-                ].filter(Boolean).join(' ').toLocaleLowerCase('es-CL');
-                return texto.includes(termino)
-                    && (filtroEstado === 'todos' || documento.estado === filtroEstado);
-            })
-            .sort((a, b) => {
-                if (orden === 'fecha-asc' || orden === 'fecha-desc') {
-                    const fechaA = Date.parse(a.fecha);
-                    const fechaB = Date.parse(b.fecha);
-                    return orden === 'fecha-asc' ? fechaA - fechaB : fechaB - fechaA;
-                }
-                if (orden === 'total') return b.total - a.total;
-                return a.producto.localeCompare(b.producto, 'es-CL');
-            });
-    }, [documentos, busqueda, filtroEstado, orden]);
-
     const abrirNuevo = () => {
         setEditando(null);
+        setArchivoPdf(null);
         setFormulario(formularioVacio());
         setModoEdicion(true);
         setFormularioAbierto(true);
@@ -242,6 +228,7 @@ export default function ControlTacTab() {
 
     const verDocumento = (documento: DocumentoTac) => {
         setEditando(documento);
+        setArchivoPdf(null);
         setFormulario(datosFormulario(documento));
         setModoEdicion(false);
         setFormularioAbierto(true);
@@ -252,6 +239,10 @@ export default function ControlTacTab() {
     const guardarDocumento = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
         if (!modoEdicion) return;
+        if (!editando && !archivoPdf) {
+            setError('Adjunta el archivo PDF del documento TAC para crearlo.');
+            return;
+        }
         try {
             setError('');
             setExito('');
@@ -268,12 +259,10 @@ export default function ControlTacTab() {
                 firmaComprador: formulario.firmaComprador,
                 firmaVendedor: formulario.firmaVendedor,
             };
-            const guardado = editando
-                ? await actualizarDocumentoTac(editando.idTac, payload)
-                : await crearDocumentoTac(payload);
-            setDocumentos((actuales) => editando
-                ? actuales.map((d) => d.idTac === guardado.idTac ? guardado : d)
-                : [guardado, ...actuales]);
+            if (editando) await actualizarDocumentoTac(editando.idTac, payload, archivoPdf ?? undefined);
+            else if (archivoPdf) await crearDocumentoTac(payload, archivoPdf);
+            lista.recargar();
+            await cargarResumen();
             setEditando(null);
             setFormularioAbierto(false);
             setModoEdicion(false);
@@ -291,7 +280,8 @@ export default function ControlTacTab() {
             setError('');
             setExito('');
             await eliminarDocumentoTac(documento.idTac);
-            setDocumentos((actuales) => actuales.filter((d) => d.idTac !== documento.idTac));
+            lista.recargar();
+            await cargarResumen();
             setFormularioAbierto(false);
             setEditando(null);
             setExito('Documento TAC eliminado.');
@@ -307,24 +297,26 @@ export default function ControlTacTab() {
         setModoEdicion(false);
     };
 
+    const errorVisible = error || (lista.error ? mensajeError(lista.error) : '');
+
     return (
-        <div className="tac-control-panel mt-6">
-            <div className="tac-panel-surface flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-4">
+        <div className="tac-control-panel vcm-admin-view mt-6">
+            <div className="tac-panel-surface admin-summary-bar flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-4">
                 <div className="flex flex-wrap gap-2.5 text-sm font-semibold">
-                    <button type="button" aria-pressed={filtroEstado === 'todos'} onClick={() => { setFiltroEstado('todos'); setPagina(1); }} className="tac-filter-chip tac-filter-chip--primary">
-                        <strong className="text-base tabular-nums">{paginaTac.total}</strong><span>documentos</span>
+                    <button type="button" aria-pressed={filtroEstado === 'todos'} onClick={() => setFiltroEstado('todos')} className="tac-filter-chip tac-filter-chip--primary">
+                        <strong className="text-base tabular-nums">{resumen.total}</strong><span>documentos</span>
                     </button>
-                    <button type="button" aria-pressed={filtroEstado === 'Aprobado'} onClick={() => { setFiltroEstado(filtroEstado === 'Aprobado' ? 'todos' : 'Aprobado'); setPagina(1); }} className="tac-filter-chip tac-filter-chip--success">
+                    <button type="button" aria-pressed={filtroEstado === 'Aprobado'} onClick={() => setFiltroEstado(filtroEstado === 'Aprobado' ? 'todos' : 'Aprobado')} className="tac-filter-chip tac-filter-chip--success">
                         <strong className="text-base tabular-nums">{resumen.aprobados}</strong><span>aprobados</span>
                     </button>
-                    <button type="button" aria-pressed={filtroEstado === 'Pendiente'} onClick={() => { setFiltroEstado(filtroEstado === 'Pendiente' ? 'todos' : 'Pendiente'); setPagina(1); }} className="tac-filter-chip tac-filter-chip--warning">
+                    <button type="button" aria-pressed={filtroEstado === 'Pendiente'} onClick={() => setFiltroEstado(filtroEstado === 'Pendiente' ? 'todos' : 'Pendiente')} className="tac-filter-chip tac-filter-chip--warning">
                         <strong className="text-base tabular-nums">{resumen.pendientes}</strong><span>pendientes</span>
                     </button>
-                    <button type="button" aria-pressed={filtroEstado === 'Rechazado'} onClick={() => { setFiltroEstado(filtroEstado === 'Rechazado' ? 'todos' : 'Rechazado'); setPagina(1); }} className="tac-filter-chip tac-filter-chip--danger">
+                    <button type="button" aria-pressed={filtroEstado === 'Rechazado'} onClick={() => setFiltroEstado(filtroEstado === 'Rechazado' ? 'todos' : 'Rechazado')} className="tac-filter-chip tac-filter-chip--danger">
                         <strong className="text-base tabular-nums">{resumen.rechazados}</strong><span>rechazados</span>
                     </button>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="admin-toolbar">
                     <button type="button" className={botonSecundarioCls} onClick={() => void manejarExportar()} disabled={exportando}>
                         {exportando ? 'Exportando...' : 'Exportar Excel'}
                     </button>
@@ -337,9 +329,9 @@ export default function ControlTacTab() {
                 </div>
             </div>
 
-            {error && (
+            {errorVisible && (
                 <p className="tac-feedback--error mt-4 rounded-xl px-4 py-3 text-center text-sm">
-                    {error}
+                    {errorVisible}
                 </p>
             )}
             {exito && (
@@ -348,13 +340,16 @@ export default function ControlTacTab() {
                 </p>
             )}
 
-            <div className="tac-panel-surface mt-5 flex flex-col gap-3 rounded-2xl border p-4 lg:flex-row lg:items-center lg:justify-between">
-                <p className="text-sm text-[var(--text-soft)]">{documentosFiltrados.length} coincidencias en esta página · {paginaTac.total} documentos en total</p>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(220px,1fr)_auto_auto]">
+            <AdminSectionHeader
+                titulo="Control TAC"
+                descripcion={`${lista.total} de ${resumen.total} documentos TAC`}
+                className="mt-5"
+            >
+                <div className="admin-toolbar admin-toolbar--filters">
                     <input
                         aria-label="Buscar documentos TAC"
                         className="tac-filter-input sm:w-64"
-                        onChange={(event) => { setBusqueda(event.target.value); setPagina(1); }}
+                        onChange={(event) => setBusqueda(event.target.value)}
                         placeholder="Buscar TAC o producto"
                         type="search"
                         value={busqueda}
@@ -362,7 +357,7 @@ export default function ControlTacTab() {
                     <select
                         aria-label="Filtrar documentos TAC por estado"
                         className="tac-filter-input sm:w-auto"
-                        onChange={(event) => { setFiltroEstado(event.target.value as typeof filtroEstado); setPagina(1); }}
+                        onChange={(event) => setFiltroEstado(event.target.value as typeof filtroEstado)}
                         value={filtroEstado}
                     >
                         <option value="todos">Todos los estados</option>
@@ -373,7 +368,7 @@ export default function ControlTacTab() {
                     <select
                         aria-label="Ordenar documentos TAC"
                         className="tac-filter-input sm:w-auto"
-                        onChange={(event) => { setOrden(event.target.value as typeof orden); setPagina(1); }}
+                        onChange={(event) => setOrden(event.target.value as typeof orden)}
                         value={orden}
                     >
                         <option value="fecha-desc">Fecha reciente</option>
@@ -382,7 +377,7 @@ export default function ControlTacTab() {
                         <option value="producto">Producto A-Z</option>
                     </select>
                 </div>
-            </div>
+            </AdminSectionHeader>
 
             {formularioAbierto && createPortal(
                 <div
@@ -462,6 +457,20 @@ export default function ControlTacTab() {
                                         {ESTADOS_FIRMA.map((estado) => <option key={estado}>{estado}</option>)}
                                     </select>
                                 </label>
+                                <div className="sm:col-span-2">
+                                    <ArchivoUpload
+                                        id="archivo-tac"
+                                        tipo="pdf"
+                                        etiqueta={editando ? 'PDF del documento TAC' : 'PDF del documento TAC *'}
+                                        ayuda={editando?.tieneArchivoPdf
+                                            ? 'El PDF actual se conserva si no seleccionas otro.'
+                                            : 'El PDF se cifra antes de guardarse en la base de datos.'}
+                                        archivo={archivoPdf}
+                                        configuracion={configuracionArchivos}
+                                        errorConfiguracion={errorConfiguracionArchivos}
+                                        alCambiar={setArchivoPdf}
+                                    />
+                                </div>
                             </div>
                         ) : editando ? (
                             <dl className="grid gap-3 sm:grid-cols-2">
@@ -487,6 +496,21 @@ export default function ControlTacTab() {
                                     <dt className="tac-dialog-muted text-[11px]">Firma vendedor</dt>
                                     <dd className="mt-1"><span className={badgeFirma(editando.firmaVendedor)}>{editando.firmaVendedor}</span></dd>
                                 </div>
+                                <div className="tac-dialog-card rounded-lg px-3 py-2 sm:col-span-2">
+                                    <dt className="tac-dialog-muted text-[11px]">Archivo adjunto</dt>
+                                    <dd className="tac-dialog-strong mt-1 text-sm font-medium">
+                                        {editando.tieneArchivoPdf ? (
+                                            <a
+                                                className="tac-primary-button inline-flex"
+                                                href={urlArchivoDocumentoTac(editando.idTac)}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                            >
+                                                Abrir PDF
+                                            </a>
+                                        ) : 'Sin PDF adjunto'}
+                                    </dd>
+                                </div>
                             </dl>
                         ) : null}
 
@@ -502,7 +526,7 @@ export default function ControlTacTab() {
                                 {modoEdicion ? (
                                     <>
                                         <button type="button" className={botonSecundarioCls} onClick={() => editando ? setModoEdicion(false) : cerrarFormulario()}>Cancelar</button>
-                                        <button type="submit" className={botonSecundarioCls} disabled={guardando || (!varianteSeleccionada && !editando?.tieneVenta)}>{guardando ? 'Guardando...' : editando ? 'Guardar cambios' : 'Crear documento'}</button>
+                                        <button type="submit" className={botonSecundarioCls} disabled={guardando || (!varianteSeleccionada && !editando?.tieneVenta) || (!editando && !archivoPdf)}>{guardando ? 'Guardando...' : editando ? 'Guardar cambios' : 'Crear documento'}</button>
                                     </>
                                 ) : editando ? (
                                     <button type="button" className={botonSecundarioCls} onClick={() => setModoEdicion(true)}>Editar documento</button>
@@ -514,13 +538,14 @@ export default function ControlTacTab() {
                 document.body,
             )}
 
-            {cargando ? (
+            {cargando && lista.data.length === 0 ? (
                 <div className="tac-loading mt-8 text-xs font-bold uppercase tracking-[0.18em] before:mb-3 before:block before:h-10 before:w-10 before:rounded-full before:animate-spin">
                     Cargando documentos TAC...
                 </div>
             ) : (
-                <div className="tac-table-shell mt-4 overflow-x-auto rounded-2xl border shadow-sm">
-                    <table className="tac-document-table w-full min-w-[900px] text-sm">
+                <>
+                <div aria-busy={cargando} className={`vcm-admin-table-shell tac-table-shell mt-3 overflow-x-auto rounded-2xl border shadow-sm transition-opacity ${cargando ? 'opacity-60' : ''}`}>
+                    <table className="tac-document-table vcm-admin-table vcm-admin-table--tac w-full min-w-[900px] text-sm">
                         <thead className="sticky top-0 z-10 text-xs uppercase tracking-wide">
                             <tr>
                                 <th className="px-5 py-4 text-left font-semibold">Documento</th>
@@ -528,11 +553,11 @@ export default function ControlTacTab() {
                                 <th className="px-5 py-4 text-left font-semibold">Responsable</th>
                                 <th className="px-5 py-4 text-right font-semibold">Total</th>
                                 <th className="px-5 py-4 text-left font-semibold">Estado</th>
-                                <th className="px-5 py-4 text-left font-semibold">Acción</th>
+                                <th className="px-5 py-4 text-center font-semibold">Acción</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                            {documentosFiltrados.map((d) => (
+                            {lista.data.map((d) => (
                                     <tr key={d.idTac} className="transition-colors">
                                         <td className="whitespace-nowrap px-5 py-4 text-left">
                                             <span className="font-mono text-sm font-bold tac-doc-number">TAC #{d.nTac}</span>
@@ -550,29 +575,30 @@ export default function ControlTacTab() {
                                         </td>
                                         <td className="whitespace-nowrap px-5 py-4 text-right font-semibold tabular-nums tac-total">{formatearCLP(d.total)}</td>
                                         <td className="px-5 py-4 text-left"><span className={`${badgeEstado(d.estado)} inline-flex items-center gap-2`}><span className={`tac-status-dot tac-status-dot--${d.estado === 'Aprobado' ? 'approved' : d.estado === 'Pendiente' ? 'pending' : 'rejected'}`} aria-hidden="true" />{d.estado}</span></td>
-                                        <td className="px-5 py-4 text-left">
+                                        <td className="px-5 py-4 text-center">
                                             <button type="button" className="tac-secondary-button min-h-9 rounded-lg px-3 text-xs" onClick={() => verDocumento(d)}>Ver documento</button>
                                         </td>
                                     </tr>
                             ))}
                         </tbody>
                     </table>
-                    {documentosFiltrados.length === 0 && (
+                    {lista.data.length === 0 && !cargando && (
                         <div className="tac-empty-state px-6 py-12 text-center">
                             <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-[var(--bg-800)] text-xl text-[var(--text-soft)]" aria-hidden="true">⌕</div>
-                            <p className="mt-3 font-semibold">{documentos.length === 0 ? 'Aún no hay documentos TAC' : 'No encontramos documentos con esos filtros'}</p>
-                            <p className="mt-1 text-sm">{documentos.length === 0 ? 'Crea un documento nuevo para verlo aquí.' : 'Prueba con otra búsqueda o estado.'}</p>
+                            <p className="mt-3 font-semibold">{resumen.total === 0 ? 'Aún no hay documentos TAC' : 'No encontramos documentos con esos filtros'}</p>
+                            <p className="mt-1 text-sm">{resumen.total === 0 ? 'Crea un documento nuevo para verlo aquí.' : 'Prueba con otra búsqueda o estado.'}</p>
                         </div>
                     )}
                     <PaginationControls
-                        page={pagina}
+                        page={lista.pagina}
                         limit={limite}
-                        total={paginaTac.total}
-                        totalPages={paginaTac.totalPages}
-                        onPageChange={setPagina}
-                        onLimitChange={(nuevoLimite) => { setLimite(nuevoLimite); setPagina(1); }}
+                        total={lista.total}
+                        totalPages={lista.totalPaginas}
+                        onPageChange={lista.irA}
+                        onLimitChange={setLimite}
                     />
                 </div>
+                </>
             )}
         </div>
     );

@@ -9,7 +9,9 @@ import { ProductosService } from './productos.service';
 import { ImagenesProductoService } from './imagenes-producto.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Categoria, Producto, VarianteProducto])],
+  imports: [
+    TypeOrmModule.forFeature([Categoria, Producto, VarianteProducto]),
+  ],
   controllers: [ProductosController, ProductosAdminController],
   providers: [ProductosService, ImagenesProductoService],
   exports: [TypeOrmModule, ProductosService],

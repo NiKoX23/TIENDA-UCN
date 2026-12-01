@@ -4,17 +4,22 @@ services:
     image: docker.io/library/postgres:16
     container_name: tienda-db
     restart: unless-stopped
-    env_file: .env
     environment:
       POSTGRES_DB: ${DB_NAME}
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
+      APP_DB_USER: ${APP_DB_USER:?APP_DB_USER es requerido}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
+      ANALYTICS_DB_USER: ${ANALYTICS_DB_USER:-tienda_analytics}
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:-}
     volumes:
       - db_data:/var/lib/postgresql/data
       - ./docs/DB.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./docs/catalogo.sql:/docker-entrypoint-initdb.d/02-catalogo.sql:ro
+      - ./backend/scripts/analytics-readonly-init.sh:/docker-entrypoint-initdb.d/03-analytics-readonly.sh:ro
+      - ./backend/scripts/app-role-init.sh:/docker-entrypoint-initdb.d/04-app-role-init.sh:ro
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -37,6 +42,87 @@ services:
       - minio_data:/data
     networks:
       - tienda-net
+    security_opt:
+      - no-new-privileges:true
+
+  db-migrations:
+    image: docker.io/library/postgres:16
+    restart: "no"
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["sh /scripts/run-migrations.sh"]
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      PGPASSWORD: ${DB_PASSWORD:-}
+      PGHOST: postgres
+      PGPORT: "5432"
+    volumes:
+      - ./backend/migrations:/migrations:ro
+      - ./backend/scripts/run-migrations.sh:/scripts/run-migrations.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - tienda-net
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  db-roles:
+    image: docker.io/library/postgres:16
+    restart: "no"
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["sh /scripts/analytics-readonly-init.sh && sh /scripts/app-role-init.sh"]
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      APP_DB_USER: ${APP_DB_USER:?APP_DB_USER es requerido}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
+      ANALYTICS_DB_USER: ${ANALYTICS_DB_USER:-tienda_analytics}
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:-}
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGPASSWORD: ${DB_PASSWORD:-}
+    volumes:
+      - ./backend/scripts/analytics-readonly-init.sh:/scripts/analytics-readonly-init.sh:ro
+      - ./backend/scripts/app-role-init.sh:/scripts/app-role-init.sh:ro
+    depends_on:
+      db-migrations:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    networks:
+      - tienda-net
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  product-images-init:
+    image: docker.io/library/alpine:3.22
+    restart: "no"
+    user: "0:0"
+    command: ["sh", "-ec", "cp -n /seed/* /target/; chown -R 1000:1000 /target"]
+    volumes:
+      - ./frontend/public/productos:/seed:ro
+      - product_images:/target
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
 
   backend:
     build:
@@ -44,20 +130,55 @@ services:
       dockerfile: Containerfile
     container_name: backend
     restart: unless-stopped
-    env_file: .env
     environment:
       DB_HOST: postgres
+      DB_PORT: ${DB_PORT:-5432}
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${APP_DB_USER:?APP_DB_USER es requerido}
+      DB_PASSWORD: ${APP_DB_PASSWORD:-}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      MINIO_BUCKET: ${MINIO_BUCKET:-productos}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY es requerido}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?MINIO_SECRET_KEY es requerido}
+      MINIO_CREATE_BUCKET: ${MINIO_CREATE_BUCKET:-true}
+      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1d}
+      CORS_ORIGIN: ${CORS_ORIGIN:-}
+      FRONTEND_URL: ${FRONTEND_URL:-}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_CALLBACK_URL: ${GOOGLE_CALLBACK_URL:-}
+      FILE_ENCRYPTION_KEY: ${FILE_ENCRYPTION_KEY:-}
+      extensiones_permitidas: ${extensiones_permitidas:?extensiones_permitidas es requerido}
+      max_size: ${max_size:?max_size es requerido}
+      BACKEND_PORT: ${BACKEND_PORT:-3000}
       ANALITICA_URL: http://analitica:8000
       LEGACY_SALES_FILE: /app/docs/Productos.xlsx
+      PRODUCTOS_UPLOAD_DIR: /app/uploads/productos
+      NODE_ENV: development
+      COOKIE_SECURE: "false"
     volumes:
       - ./docs/Productos.xlsx:/app/docs/Productos.xlsx:ro
+      - product_images:/app/uploads/productos
     depends_on:
       postgres:
         condition: service_healthy
       minio:
         condition: service_started
+      db-roles:
+        condition: service_completed_successfully
+      product-images-init:
+        condition: service_completed_successfully
     networks:
       - tienda-net
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
 
   frontend:
     build:
@@ -65,11 +186,17 @@ services:
       dockerfile: Containerfile
     container_name: frontend
     restart: unless-stopped
-    env_file: .env
     depends_on:
       - backend
     networks:
       - tienda-net
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
 
   analitica:
     build:
@@ -77,29 +204,64 @@ services:
       dockerfile: Containerfile
     container_name: analitica
     restart: unless-stopped
-    env_file: .env
     environment:
       DB_HOST: postgres
+      DB_PORT: ${DB_PORT:-5432}
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${ANALYTICS_DB_USER:-tienda_analytics}
+      DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:-}
+      ANALYTICS_DB_USER: ${ANALYTICS_DB_USER:-tienda_analytics}
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:-}
+      JWT_SECRET: ${JWT_SECRET:-}
+      ANALYTICS_CACHE_SECONDS: ${ANALYTICS_CACHE_SECONDS:-300}
     depends_on:
       postgres:
         condition: service_healthy
+      db-roles:
+        condition: service_completed_successfully
     networks:
       - tienda-net
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
 
   nginx:
     build:
       context: ./nginx
       dockerfile: Dockerfile
+      target: local
     container_name: nginx
     restart: unless-stopped
     ports:
       - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - product_images:/usr/share/nginx/html/productos:ro
     depends_on:
-      - frontend
-      - backend
-      - analitica
+      frontend:
+        condition: service_started
+        restart: true
+      backend:
+        condition: service_started
+        restart: true
+      analitica:
+        condition: service_started
+        restart: true
     networks:
       - tienda-net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+      - CHOWN
+      - SETGID
+      - SETUID
 
 networks:
   tienda-net:
@@ -108,3 +270,4 @@ networks:
 volumes:
   db_data:
   minio_data:
+  product_images:

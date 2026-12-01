@@ -5,39 +5,46 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { EntityManager, Repository, Raw } from 'typeorm';
-import { createHash, randomBytes } from 'node:crypto';
+import { DataSource, EntityManager, In, Raw, Repository } from 'typeorm';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { Usuario } from './usuario.entity';
-import { CREAR_TABLA_ROLES_PENDIENTES, RolPendiente } from './rol-pendiente.entity';
+import { RolPendiente } from './rol-pendiente.entity';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
-import { paginate } from '../common/pagination';
+import { VendedorBiblioteca } from '../reservas/vendedor-biblioteca.entity';
+import { HorarioVenta } from '../reservas/horario-venta.entity';
+import { ListarUsuariosQueryDto } from './dto/listar-usuarios.dto';
+import { RolUsuario } from './dto/admin-rol.dto';
+import {
+  crearPagina,
+  patronBusqueda,
+  resolverPagina,
+  type Pagina,
+} from '../common/paginacion';
+
+type UsuarioAdminPublico = Pick<
+  Usuario,
+  'uid' | 'nombre' | 'email' | 'proveedorAuth' | 'fechaRegistro'
+> & {
+  esAdmin: boolean;
+  esVendedor: boolean;
+};
 
 @Injectable()
-export class AuthService implements OnModuleInit {
+export class AuthService {
   constructor(
     @InjectRepository(Usuario)
     private usuarioRepository: Repository<Usuario>,
+    @InjectRepository(VendedorBiblioteca)
+    private vendedorRepository: Repository<VendedorBiblioteca>,
     private jwtService: JwtService,
     private config: ConfigService,
+    private dataSource: DataSource,
   ) {}
-
-  async onModuleInit() {
-    await this.usuarioRepository.manager.transaction(async (manager) => {
-      await manager.query("SELECT pg_advisory_xact_lock(hashtext('roles_pendientes:esquema'))");
-      const [{ existe }] = await manager.query(
-        "SELECT to_regclass('roles_pendientes') IS NOT NULL AS existe",
-      );
-      if (!existe) await manager.query(CREAR_TABLA_ROLES_PENDIENTES);
-    });
-    await this.aplicarAdminsAutomaticos();
-  }
 
   private emailExacto(email: string) {
     return Raw((column) => `LOWER(${column}) = :email`, { email });
@@ -50,10 +57,6 @@ export class AuthService implements OnModuleInit {
     });
   }
 
-  private hashCodigo(codigo: string) {
-    return createHash('sha256').update(codigo.trim()).digest('hex');
-  }
-
   async register(dto: RegisterDto) {
     const email = this.normalizarEmail(dto.email);
     const passwordHash = await bcrypt.hash(dto.password, 10);
@@ -63,20 +66,17 @@ export class AuthService implements OnModuleInit {
         throw new ConflictException('Ese correo ya está registrado');
       }
       const pendiente = await manager.findOneBy(RolPendiente, { email });
-      const adminConfigurado = this.obtenerEmailsAdmin().includes(email);
-      const esAdmin = pendiente?.esAdmin ?? adminConfigurado;
-      if (esAdmin) {
-        const codigoInicial = this.config.get<string>('ADMIN_BOOTSTRAP_CODE')?.trim();
-        const codigoEsperado = pendiente
-          ? pendiente.codigoHash
-          : codigoInicial && adminConfigurado ? this.hashCodigo(codigoInicial) : null;
-        if (!dto.codigoActivacion || !codigoEsperado ||
-            this.hashCodigo(dto.codigoActivacion) !== codigoEsperado) {
-          throw new ForbiddenException('Para registrar este correo, usa un código de activación válido o inicia sesión con Google.');
-        }
+      const nuevo = await usuarios.save(
+        usuarios.create({
+          nombre: dto.nombre,
+          email,
+          passwordHash,
+          esAdmin: false,
+        }),
+      );
+      if (pendiente && !pendiente.esAdmin) {
+        await manager.delete(RolPendiente, { email });
       }
-      const nuevo = await usuarios.save(usuarios.create({ nombre: dto.nombre, email, passwordHash, esAdmin }));
-      if (pendiente) await manager.delete(RolPendiente, { email });
       return nuevo;
     });
     return this.generarToken(usuario);
@@ -134,31 +134,53 @@ export class AuthService implements OnModuleInit {
     googleId: string;
     nombre: string;
     email: string;
+    emailVerificado: boolean;
   }) {
+    if (!usuarioGoogle.emailVerificado) {
+      throw new UnauthorizedException(
+        'Se requiere un correo de Google verificado',
+      );
+    }
+
     const email = this.normalizarEmail(usuarioGoogle.email);
     const usuario = await this.transaccionPorEmail(email, async (manager) => {
       const usuarios = manager.getRepository(Usuario);
       const vinculado = await usuarios.findOneBy({ googleId: usuarioGoogle.googleId });
-      if (vinculado) return vinculado;
-      const existente = await usuarios.findOneBy({ email: this.emailExacto(email) });
-      if (existente) {
-        if (existente.googleId) throw new UnauthorizedException('La cuenta ya está vinculada a otro perfil de Google');
-        await usuarios.update({ uid: existente.uid }, { googleId: usuarioGoogle.googleId, proveedorAuth: 'google' });
-        return existente;
+      let resultado: Usuario;
+      if (vinculado) {
+        resultado = vinculado;
+      } else {
+        const existente = await usuarios.findOneBy({
+          email: this.emailExacto(email),
+        });
+        if (existente) {
+          if (existente.googleId) {
+            throw new UnauthorizedException(
+              'La cuenta ya está vinculada a otro perfil de Google',
+            );
+          }
+          existente.googleId = usuarioGoogle.googleId;
+          existente.proveedorAuth = 'google';
+          resultado = await usuarios.save(existente);
+        } else {
+          resultado = await usuarios.save(
+            usuarios.create({
+              nombre: usuarioGoogle.nombre,
+              email,
+              googleId: usuarioGoogle.googleId,
+              proveedorAuth: 'google',
+              passwordHash: null,
+              esAdmin: false,
+            }),
+          );
+        }
       }
-      const pendiente = await manager.findOneBy(RolPendiente, { email });
-      const nuevo = await usuarios.save(usuarios.create({
-        nombre: usuarioGoogle.nombre,
-        email,
-        googleId: usuarioGoogle.googleId,
-        proveedorAuth: 'google',
-        passwordHash: null,
-        esAdmin: pendiente?.esAdmin ?? this.obtenerEmailsAdmin().includes(email),
-      }));
-      if (pendiente) await manager.delete(RolPendiente, { email });
-      return nuevo;
+      resultado.esAdmin = this.esAdminVerificado(resultado);
+      await usuarios.save(resultado);
+      await manager.delete(RolPendiente, { email });
+      return resultado;
     });
-    return this.generarToken(usuario);
+    return this.generarToken(usuario, email);
   }
 
   async precargarUsuario(uid: number, correo: string, esAdmin: boolean) {
@@ -168,22 +190,42 @@ export class AuthService implements OnModuleInit {
       const usuario = await manager.findOneBy(Usuario, { email: this.emailExacto(email) });
       if (usuario) {
         if (uid === usuario.uid) throw new ForbiddenException('No puedes cambiar tu propio rol');
-        await manager.update(Usuario, { uid: usuario.uid }, { esAdmin });
-        await manager.delete(RolPendiente, { email });
-        return { estado: 'actualizado', email, esAdmin } as const;
+        const esAdminVerificado = this.esAdminVerificado(usuario);
+        await manager.update(Usuario, { uid: usuario.uid }, {
+          esAdmin: esAdmin && esAdminVerificado,
+        });
+        if (esAdmin && !esAdminVerificado) {
+          await manager.upsert(
+            RolPendiente,
+            { email, esAdmin: true, codigoHash: null },
+            ['email'],
+          );
+        } else {
+          await manager.delete(RolPendiente, { email });
+        }
+        return {
+          estado: esAdmin && !esAdminVerificado ? 'pendiente' : 'actualizado',
+          email,
+          esAdmin: esAdmin && esAdminVerificado,
+        } as const;
       }
-      const codigoActivacion = esAdmin ? randomBytes(18).toString('base64url') : undefined;
       await manager.upsert(RolPendiente, {
         email,
         esAdmin,
-        codigoHash: codigoActivacion ? this.hashCodigo(codigoActivacion) : null,
+        codigoHash: null,
       }, ['email']);
-      return { estado: 'pendiente', email, esAdmin, codigoActivacion } as const;
+      return { estado: 'pendiente', email, esAdmin } as const;
     });
   }
 
   private validarRolConfigurado(email: string, esAdmin: boolean) {
-    if (!esAdmin && this.obtenerEmailsAdmin().includes(email)) {
+    const adminConfigurado = this.obtenerEmailsAdmin().includes(email);
+    if (esAdmin && !adminConfigurado) {
+      throw new ForbiddenException(
+        'Para precargar un administrador, el correo debe estar definido en ADMIN_EMAILS.',
+      );
+    }
+    if (!esAdmin && adminConfigurado) {
       throw new ForbiddenException('Este correo está configurado como administrador en ADMIN_EMAILS.');
     }
   }
@@ -196,58 +238,192 @@ export class AuthService implements OnModuleInit {
       .filter(Boolean);
   }
 
-  private async aplicarAdminsAutomaticos() {
-    const emails = this.obtenerEmailsAdmin();
-    if (!emails.length) return;
-
-    for (const email of emails) {
-      const usuario = await this.usuarioRepository.findOne({
-        where: { email: this.emailExacto(email) },
-      });
-      if (usuario && !usuario.esAdmin) {
-        await this.usuarioRepository.update({ uid: usuario.uid }, { esAdmin: true });
-      }
-    }
-  }
-
-  async listarUsuarios() {
-    const usuarios = await this.usuarioRepository.find({
-      order: { fechaRegistro: 'ASC' },
-    });
-    return usuarios.map(
-      ({ uid, nombre, email, proveedorAuth, esAdmin, fechaRegistro }) => ({
-        uid,
-        nombre,
-        email,
-        proveedorAuth,
-        esAdmin,
-        fechaRegistro,
-      }),
+  private esAdminVerificado(
+    usuario: Pick<Usuario, 'email' | 'googleId'>,
+  ): boolean {
+    return (
+      Boolean(usuario.googleId) &&
+      this.obtenerEmailsAdmin().includes(this.normalizarEmail(usuario.email))
     );
   }
 
-  async listarUsuariosPaginado(page?: string, limit?: string) {
-    return paginate(await this.listarUsuarios(), page, limit);
+  private aUsuarioPublico(
+    usuario: Usuario,
+  ): Omit<UsuarioAdminPublico, 'esVendedor'> {
+    return {
+      uid: usuario.uid,
+      nombre: usuario.nombre,
+      email: usuario.email,
+      proveedorAuth: usuario.proveedorAuth,
+      esAdmin: this.esAdminVerificado(usuario),
+      fechaRegistro: usuario.fechaRegistro,
+    };
   }
 
-  async cambiarRolAdmin(uid: number, nuevoUid: number, esAdmin: boolean) {
+  private async aUsuariosPublicos(
+    usuarios: Usuario[],
+  ): Promise<UsuarioAdminPublico[]> {
+    if (usuarios.length === 0) return [];
+
+    const vendedores = await this.vendedorRepository.find({
+      where: { usuario: { uid: In(usuarios.map(({ uid }) => uid)) } },
+      relations: { usuario: true },
+      select: { idVendedor: true, usuario: { uid: true } },
+    });
+    const uidsVendedores = new Set(
+      vendedores.flatMap((vendedor) =>
+        vendedor.usuario ? [vendedor.usuario.uid] : [],
+      ),
+    );
+
+    return usuarios.map((usuario) => ({
+      ...this.aUsuarioPublico(usuario),
+      esVendedor: uidsVendedores.has(usuario.uid),
+    }));
+  }
+
+  /**
+   * Sin `page`: arreglo completo (comportamiento anterior).
+   * Con `page`: { data, total, page, limit, totalPages }.
+   */
+  async listarUsuarios(
+    query: ListarUsuariosQueryDto & { page: number },
+  ): Promise<Pagina<UsuarioAdminPublico>>;
+  async listarUsuarios(
+    query?: ListarUsuariosQueryDto,
+  ): Promise<UsuarioAdminPublico[] | Pagina<UsuarioAdminPublico>>;
+  async listarUsuarios(query: ListarUsuariosQueryDto = {}) {
+    if (query.page === undefined) {
+      const usuarios = await this.usuarioRepository.find({
+        order: { fechaRegistro: 'ASC' },
+      });
+      return this.aUsuariosPublicos(usuarios);
+    }
+
+    const { page, limit, offset } = resolverPagina(query);
+    const patron = patronBusqueda(query.q);
+    const consulta = this.usuarioRepository.createQueryBuilder('u');
+    if (patron) {
+      consulta.andWhere('(u.nombre ILIKE :patron OR u.email ILIKE :patron)', {
+        patron,
+      });
+    }
+    if (query.rol) {
+      const emailsAdmin = this.obtenerEmailsAdmin();
+      const filtroAdminVerificado =
+        '(LOWER(u.email) IN (:...emailsAdmin) AND u.googleId IS NOT NULL)';
+      if (query.rol === 'admin') {
+        if (emailsAdmin.length === 0) {
+          consulta.andWhere('1 = 0');
+        } else {
+          consulta.andWhere(filtroAdminVerificado, {
+            emailsAdmin,
+          });
+        }
+      } else if (query.rol === 'vendedor') {
+        consulta.innerJoin(
+          VendedorBiblioteca,
+          'vendedor',
+          'vendedor.uid = u.uid',
+        );
+      } else {
+        if (emailsAdmin.length > 0) {
+          consulta.andWhere(`NOT ${filtroAdminVerificado}`, { emailsAdmin });
+        }
+        consulta.andWhere(
+          'NOT EXISTS (SELECT 1 FROM vendedores_biblioteca vendedor WHERE vendedor.uid = u.uid)',
+        );
+      }
+    }
+    const [usuarios, total] = await consulta
+      .orderBy('u.fechaRegistro', 'ASC')
+      .addOrderBy('u.uid', 'ASC')
+      .skip(offset)
+      .take(limit)
+      .getManyAndCount();
+
+    return crearPagina(
+      await this.aUsuariosPublicos(usuarios),
+      total,
+      page,
+      limit,
+    );
+  }
+
+  async listarUsuariosPaginado(query: ListarUsuariosQueryDto = {}) {
+    const pagina = await this.listarUsuarios({
+      ...query,
+      page: query.page ?? 1,
+    });
+
+    return {
+      items: pagina.data,
+      page: pagina.page,
+      limit: pagina.limit,
+      total: pagina.total,
+      totalPages: pagina.totalPages,
+    };
+  }
+
+  async cambiarRolAdmin(uid: number, nuevoUid: number, role: RolUsuario) {
     if (uid === nuevoUid) {
       throw new ForbiddenException(
         'No puedes cambiar tu propio rol de administrador',
       );
     }
 
-    const usuario = await this.usuarioRepository.findOne({
-      where: { uid: nuevoUid },
+    return this.dataSource.transaction(async (manager) => {
+      const usuarios = manager.getRepository(Usuario);
+      const usuario = await usuarios.findOne({
+        where: { uid: nuevoUid },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!usuario) {
+        throw new NotFoundException('Usuario no encontrado');
+      }
+
+      const esAdminVerificado = this.esAdminVerificado(usuario);
+      if (role === 'admin' && !esAdminVerificado) {
+        throw new ForbiddenException(
+          'El correo debe estar definido en ADMIN_EMAILS y vinculado con Google verificado',
+        );
+      }
+      if (esAdminVerificado && role !== 'admin') {
+        throw new ForbiddenException(
+          'No puedes quitar el rol del administrador configurado',
+        );
+      }
+
+      const vendedores = manager.getRepository(VendedorBiblioteca);
+      const vendedor = await vendedores.findOne({
+        where: { usuario: { uid: usuario.uid } },
+      });
+
+      if (role === 'vendedor' && !vendedor) {
+        await vendedores.save(
+          vendedores.create({
+            nombre: usuario.nombre.trim(),
+            usuario,
+            activo: true,
+          }),
+        );
+      } else if (role !== 'vendedor' && vendedor) {
+        await manager
+          .getRepository(HorarioVenta)
+          .delete({ idVendedor: vendedor.idVendedor });
+        await vendedores.delete({ idVendedor: vendedor.idVendedor });
+      }
+
+      usuario.esAdmin = esAdminVerificado;
+      await usuarios.save(usuario);
+
+      return {
+        uid: usuario.uid,
+        role,
+        esAdmin: esAdminVerificado,
+        esVendedor: role === 'vendedor',
+      };
     });
-    if (!usuario) {
-      throw new NotFoundException('Usuario no encontrado');
-    }
-
-    this.validarRolConfigurado(this.normalizarEmail(usuario.email), esAdmin);
-    await this.usuarioRepository.update({ uid: nuevoUid }, { esAdmin });
-
-    return { uid: usuario.uid, esAdmin };
   }
 
   async eliminarUsuarioAdmin(uid: number, usuarioUid: number) {
@@ -262,19 +438,17 @@ export class AuthService implements OnModuleInit {
       throw new NotFoundException('Usuario no encontrado');
     }
 
-    if (usuario.esAdmin) {
-      const cantidadAdmins = await this.usuarioRepository.countBy({ esAdmin: true });
-      if (cantidadAdmins <= 1) {
-        throw new ForbiddenException('No puedes eliminar al único administrador');
-      }
+    if (this.esAdminVerificado(usuario)) {
+      throw new ForbiddenException(
+        'Quita el correo de ADMIN_EMAILS antes de eliminar este usuario',
+      );
     }
 
     await this.usuarioRepository.manager.transaction(async (manager) => {
       // Conserva historial de clientes y alertas sin dejar referencias al usuario eliminado.
-      await manager.query(
-        'UPDATE clientes SET uid = NULL WHERE uid = $1',
-        [usuarioUid],
-      );
+      await manager.query('UPDATE clientes SET uid = NULL WHERE uid = $1', [
+        usuarioUid,
+      ]);
       const [{ existe: existenAlertasStock }] = await manager.query(
         "SELECT to_regclass('alertas_stock') IS NOT NULL AS existe",
       );
@@ -290,12 +464,29 @@ export class AuthService implements OnModuleInit {
     return { uid: usuarioUid, eliminado: true };
   }
 
-  private generarToken(usuario: Usuario) {
+  private async generarToken(
+    usuario: Usuario,
+    correoGoogleVerificado?: string,
+  ) {
+    const esVendedor = Boolean(
+      await this.vendedorRepository.findOne({
+        where: { usuario: { uid: usuario.uid } },
+        select: { idVendedor: true },
+      }),
+    );
+    const email = correoGoogleVerificado
+      ? this.normalizarEmail(correoGoogleVerificado)
+      : usuario.email;
+    const esAdmin =
+      Boolean(correoGoogleVerificado) &&
+      this.obtenerEmailsAdmin().includes(email.toLowerCase());
     const payload = {
       sub: usuario.uid,
-      email: usuario.email,
+      email,
       nombre: usuario.nombre,
-      esAdmin: usuario.esAdmin,
+      esAdmin,
+      emailVerificadoGoogle: Boolean(correoGoogleVerificado),
+      esVendedor,
     };
 
     return {
@@ -303,8 +494,9 @@ export class AuthService implements OnModuleInit {
       usuario: {
         uid: usuario.uid,
         nombre: usuario.nombre,
-        email: usuario.email,
-        esAdmin: usuario.esAdmin,
+        email,
+        esAdmin,
+        esVendedor,
       },
     };
   }

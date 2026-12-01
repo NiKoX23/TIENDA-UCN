@@ -7,6 +7,7 @@ export interface AdminUsuario {
     email: string;
     proveedorAuth: string;
     esAdmin: boolean;
+    esVendedor: boolean;
     fechaRegistro: string;
 }
 
@@ -15,13 +16,27 @@ export async function listarUsuarios(): Promise<AdminUsuario[]> {
     return data;
 }
 
-export async function listarUsuariosPagina(page: number, limit: number): Promise<PaginatedResponse<AdminUsuario>> {
-    const { data } = await api.get<PaginatedResponse<AdminUsuario>>('/auth/admin/usuarios/paginado', { params: { page, limit } });
+export async function listarUsuariosPagina(
+    page: number,
+    limit: number,
+    filtros: { q?: string; rol?: 'admin' | 'usuario' | 'vendedor' } = {},
+): Promise<PaginatedResponse<AdminUsuario>> {
+    const { data } = await api.get<PaginatedResponse<AdminUsuario>>('/auth/admin/usuarios/paginado', {
+        params: { page, limit, ...filtros },
+    });
     return data;
 }
 
-export async function cambiarRol(uid: number, esAdmin: boolean): Promise<{ uid: number; esAdmin: boolean }> {
-    const { data } = await api.patch<{ uid: number; esAdmin: boolean }>(`/auth/admin/usuarios/${uid}/rol`, { esAdmin });
+export async function cambiarRol(
+    uid: number,
+    role: 'usuario' | 'vendedor' | 'admin',
+): Promise<{ uid: number; role: 'usuario' | 'vendedor' | 'admin'; esAdmin: boolean; esVendedor: boolean }> {
+    const { data } = await api.patch<{
+        uid: number;
+        role: 'usuario' | 'vendedor' | 'admin';
+        esAdmin: boolean;
+        esVendedor: boolean;
+    }>(`/auth/admin/usuarios/${uid}/rol`, { role });
     return data;
 }
 
@@ -34,7 +49,6 @@ export interface ResultadoPrecarga {
     estado: 'pendiente' | 'actualizado';
     email: string;
     esAdmin: boolean;
-    codigoActivacion?: string;
 }
 
 export async function precargarUsuario(email: string, esAdmin: boolean): Promise<ResultadoPrecarga> {

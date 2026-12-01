@@ -12,7 +12,6 @@ export default function PrecargarUsuarioModal({ onCerrar, onGuardar }: {
     const [guardando, setGuardando] = useState(false);
     const [error, setError] = useState('');
     const [resultado, setResultado] = useState<ResultadoPrecarga | null>(null);
-    const [copiado, setCopiado] = useState(false);
 
     const guardar = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -38,22 +37,10 @@ export default function PrecargarUsuarioModal({ onCerrar, onGuardar }: {
                     <p role="status">
                         {resultado.estado === 'actualizado' ? 'Rol actualizado' : 'Rol guardado para el primer ingreso'} para <strong>{resultado.email}</strong>.
                     </p>
-                    {resultado.codigoActivacion && (
-                        <div className="space-y-2 rounded-xl border border-[var(--border)] p-3">
-                            <label htmlFor="codigo-precarga" className="text-sm font-bold">Código de activación</label>
-                            <input id="codigo-precarga" className="vcm-input font-mono" readOnly value={resultado.codigoActivacion} onFocus={(e) => e.target.select()} />
-                            <p className="text-sm text-[var(--text-soft)]">Compártelo por un canal privado si la persona se registrará con contraseña. El código se muestra una sola vez.</p>
-                            <button className="vcm-btn vcm-btn--surface vcm-btn--sm" type="button" onClick={async () => {
-                                try {
-                                    await navigator.clipboard.writeText(resultado.codigoActivacion ?? '');
-                                    setCopiado(true);
-                                } catch {
-                                    const campo = document.getElementById('codigo-precarga') as HTMLInputElement | null;
-                                    campo?.focus();
-                                    campo?.select();
-                                }
-                            }}>{copiado ? 'Copiado' : 'Copiar código'}</button>
-                        </div>
+                    {resultado.estado === 'pendiente' && esAdmin && (
+                        <p className="text-sm text-[var(--text-soft)]">
+                            El rol de administrador solo se activa al iniciar sesión con Google usando este correo verificado y configurado en ADMIN_EMAILS.
+                        </p>
                     )}
                     <div className="flex justify-end">
                         <button className="vcm-btn vcm-btn--primary" type="button" onClick={onCerrar}>Listo</button>

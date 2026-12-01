@@ -24,6 +24,7 @@ interface ReservaDetalleModalProps {
   onCerrar: () => void;
   onCancelar?: () => void;
   cancelando?: boolean;
+  esVendedor?: boolean;
 }
 
 export default function ReservaDetalleModal({
@@ -31,6 +32,7 @@ export default function ReservaDetalleModal({
   onCerrar,
   onCancelar,
   cancelando = false,
+  esVendedor = false,
 }: ReservaDetalleModalProps) {
   return (
     <ReservaModal
@@ -49,7 +51,9 @@ export default function ReservaDetalleModal({
               </h2>
               <p id="reserva-detalle-descripcion" className="mt-1 text-sm text-[var(--text-soft)]">
                 Retiro {mostrarFecha(reserva.fechaRetiro)}
-                {reserva.bloqueHorario && ` · ${reserva.bloqueHorario}`}
+                {(reserva.horario
+                  ? ` · ${reserva.horario.horaInicio}–${reserva.horario.horaTermino}`
+                  : reserva.bloqueHorario && ` · ${reserva.bloqueHorario}`)}
               </p>
             </div>
             <button
@@ -69,6 +73,13 @@ export default function ReservaDetalleModal({
             <p className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm">
               <span className="font-bold">{reserva.usuario.nombre}</span>
               <span className="ml-2 text-[var(--text-soft)]">{reserva.usuario.email}</span>
+            </p>
+          )}
+
+          {reserva.horario && (
+            <p className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm">
+              <span className="text-[var(--text-soft)]">Vendedor asignado: </span>
+              <strong>{reserva.horario.vendedor.nombre}</strong>
             </p>
           )}
 
@@ -109,7 +120,9 @@ export default function ReservaDetalleModal({
 
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
             <span className={`reserva-status reserva-status--${reserva.estado.toLowerCase().replaceAll('_', '-')}`}>
-              {ETIQUETAS_ESTADO[reserva.estado]}
+              {esVendedor && reserva.estado === 'RETIRADA'
+                ? 'Entregada'
+                : ETIQUETAS_ESTADO[reserva.estado]}
             </span>
             {onCancelar && reserva.estado === 'PENDIENTE' && (
               <button

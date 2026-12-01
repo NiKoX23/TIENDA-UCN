@@ -4,10 +4,12 @@ import { formatearCLP } from '../utils/precio';
 import {
     obtenerResumen,
     type AlertaStock,
+    type ResumenProducto,
     type ResumenDashboard,
 } from '../services/dashboard.service';
 import CountUp from '../components/brand/CountUp';
 import PaginationControls from '../components/PaginationControls';
+import AdminSectionHeader from '../components/AdminSectionHeader';
 
 const botonSecundarioCls = 'vcm-btn vcm-btn--surface vcm-btn--sm';
 
@@ -53,7 +55,7 @@ function badgeEstado(estado: AlertaStock['estado'] | 'AGOTADO') {
 }
 
 function TituloSeccion({ children }: { children: string }) {
-    return <h2 className="vcm-section-title">{children}</h2>;
+    return <AdminSectionHeader titulo={children} />;
 }
 
 function mensajeError(e: unknown): string {
@@ -68,6 +70,83 @@ function mensajeError(e: unknown): string {
 interface DashboardTabProps {
     tema: 'dark' | 'light';
     onToggleTema: () => void;
+}
+
+function TablaProductos({ productos }: { productos: ResumenProducto[] }) {
+    return (
+        <>
+            <div className="vcm-admin-table-shell mt-3 overflow-x-auto rounded-lg border border-[var(--border)]">
+                <table className="vcm-admin-table vcm-admin-table--dashboard-products w-full min-w-[650px] border-collapse text-left text-sm">
+                        <thead className="vcm-thead border-y border-[var(--border)] text-[11px] font-bold uppercase tracking-wide">
+                            <tr>
+                                <th className="px-3 py-2 font-semibold">Producto</th>
+                                <th className="px-3 py-2 text-center font-semibold">Stock</th>
+                                <th className="px-3 py-2 text-center font-semibold">Cant. inicial</th>
+                                <th className="px-3 py-2 text-center font-semibold">Vendidos</th>
+                                <th className="px-3 py-2 text-center font-semibold">% vendido</th>
+                                <th className="px-3 py-2 text-center font-semibold">Ingreso normal</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--border)]">
+                            {productos.map((prod) => (
+                                <tr className="hover:bg-[var(--primary-soft)]" key={prod.codigoProducto}>
+                                    <td className="px-3 py-2">
+                                        <p className="font-medium text-[var(--text)]">{prod.nombre}</p>
+                                        <p className="font-mono text-[10px] text-[var(--text-muted)]">{prod.codigoProducto}</p>
+                                    </td>
+                                    <td className="px-3 py-2 text-center tabular-nums text-[var(--text-soft)]">{num(prod.stock)}</td>
+                                    <td className="px-3 py-2 text-center tabular-nums text-[var(--text-soft)]">{num(prod.cantInicial)}</td>
+                                    <td className="px-3 py-2 text-center tabular-nums text-[var(--text-soft)]">{num(prod.vendidos)}</td>
+                                    <td className="px-3 py-2 text-center tabular-nums text-[var(--text-soft)]">{pct(prod.porcentajeVendido)}</td>
+                                    <td className="px-3 py-2 text-center tabular-nums text-[var(--text-soft)]">{formatearCLP(prod.ingresoNormal)}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                {productos.length === 0 && <p className="py-6 text-center text-sm text-[var(--text-muted)]">No hay productos que coincidan.</p>}
+            </div>
+        </>
+    );
+}
+
+function TablaAlertas({ alertas }: { alertas: AlertaStock[] }) {
+    if (alertas.length === 0) {
+        return (
+            <p className="mt-3 border-y border-[var(--border)] py-6 text-center text-sm text-[var(--text-muted)]">No hay alertas para estos filtros.</p>
+        );
+    }
+    return (
+        <>
+            <div className="vcm-admin-table-shell mt-3 overflow-x-auto rounded-lg border border-[var(--border)]">
+                <table className="vcm-admin-table vcm-admin-table--dashboard-alerts w-full min-w-[560px] border-collapse text-left text-sm">
+                            <thead className="vcm-thead border-y border-[var(--border)] text-[11px] font-bold uppercase tracking-wide">
+                                <tr>
+                                    <th className="px-3 py-2 font-semibold">Producto</th>
+                                    <th className="px-3 py-2 text-center font-semibold">Talla / Color</th>
+                                    <th className="px-3 py-2 text-center font-semibold">Stock</th>
+                                    <th className="px-3 py-2 text-center font-semibold">Estado</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[var(--border)]">
+                                {alertas.map((alerta) => {
+                                    const agotado = alerta.stock === 0;
+                                    return (
+                                        <tr className="hover:bg-[var(--primary-soft)]" key={alerta.sku}>
+                                            <td className="px-3 py-2">
+                                                <p className="font-medium text-[var(--text)]">{alerta.nombre}</p>
+                                                <p className="font-mono text-[10px] text-[var(--text-muted)]">{alerta.codigoProducto}</p>
+                                            </td>
+                                            <td className="px-3 py-2 text-center text-[var(--text-soft)]">{[alerta.talla && alerta.talla.toLowerCase() !== 'unica' ? alerta.talla : '', alerta.color].filter(Boolean).join(' / ') || '—'}</td>
+                                            <td className={`px-3 py-2 text-center font-semibold tabular-nums ${agotado ? 'text-red-400' : 'text-[var(--text-soft)]'}`}>{num(alerta.stock)}</td>
+                                            <td className="px-3 py-2 text-center"><span className={badgeEstado(agotado ? 'AGOTADO' : alerta.estado)}>{agotado ? 'Agotado' : alerta.estado}</span></td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+            </div>
+        </>
+    );
 }
 
 export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) {
@@ -189,9 +268,8 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
             </section>
 
             <section className="mt-8 border-t border-[var(--border)] pt-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <TituloSeccion>Resumen por producto</TituloSeccion>
-                    <div className="flex flex-wrap items-center justify-end gap-2">
+                <AdminSectionHeader titulo="Resumen por producto">
+                    <div className="admin-toolbar">
                         <button
                             aria-checked={tema === 'dark'}
                             aria-label="Modo oscuro"
@@ -224,49 +302,19 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
                             <option value="nombre">Nombre A-Z</option>
                         </select>
                     </div>
-                </div>
-                <div className="mt-3 overflow-x-auto rounded-lg border border-[var(--border)]">
-                    <table className="w-full min-w-[650px] border-collapse text-left text-sm">
-                        <thead className="vcm-thead border-y border-[var(--border)] text-[11px] font-bold uppercase tracking-wide">
-                            <tr>
-                                <th className="px-3 py-2 font-semibold">Producto</th>
-                                <th className="px-3 py-2 text-center font-semibold">Stock</th>
-                                <th className="px-3 py-2 text-center font-semibold">Cant. inicial</th>
-                                <th className="px-3 py-2 text-center font-semibold">Vendidos</th>
-                                <th className="px-3 py-2 text-center font-semibold">% vendido</th>
-                                <th className="px-3 py-2 text-center font-semibold">Ingreso normal</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[var(--border)]">
-                            {productosFiltrados.map((prod) => (
-                                <tr className="hover:bg-[var(--primary-soft)]" key={prod.codigoProducto}>
-                                    <td className="px-3 py-2">
-                                        <p className="font-medium text-[var(--text)]">{prod.nombre}</p>
-                                        <p className="font-mono text-[10px] text-[var(--text-muted)]">{prod.codigoProducto}</p>
-                                    </td>
-                                    <td className="px-3 py-2 text-center tabular-nums text-[var(--text-soft)]">{num(prod.stock)}</td>
-                                    <td className="px-3 py-2 text-center tabular-nums text-[var(--text-soft)]">{num(prod.cantInicial)}</td>
-                                    <td className="px-3 py-2 text-center tabular-nums text-[var(--text-soft)]">{num(prod.vendidos)}</td>
-                                    <td className="px-3 py-2 text-center tabular-nums text-[var(--text-soft)]">{pct(prod.porcentajeVendido)}</td>
-                                    <td className="px-3 py-2 text-center tabular-nums text-[var(--text-soft)]">{formatearCLP(prod.ingresoNormal)}</td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                    {productosFiltrados.length === 0 && <p className="py-6 text-center text-sm text-[var(--text-muted)]">No hay productos que coincidan.</p>}
-                </div>
+                </AdminSectionHeader>
+                <TablaProductos productos={productosFiltrados} />
                 <div className="mt-2 overflow-hidden rounded-lg border border-[var(--border)]">
                     <PaginationControls page={resumen.productoPage} limit={resumen.productoLimit} total={resumen.resumenPorProductoTotal} totalPages={resumen.productoTotalPages} onPageChange={setPaginaProductos} onLimitChange={(limite) => { setPaginaProductos(1); setLimiteProductos(limite); }} />
                 </div>
             </section>
 
             <section className="mt-6 border-t border-[var(--border)] pt-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                        <TituloSeccion>Alertas de stock bajo</TituloSeccion>
-                        <p className="mt-1 text-xs text-[var(--text-muted)]">{num(resumen.alertasStockBajoTotal)} variantes requieren atención</p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
+                <AdminSectionHeader
+                    titulo="Alertas de stock bajo"
+                    descripcion={`${num(resumen.alertasStockBajoTotal)} variantes requieren atención`}
+                >
+                    <div className="admin-toolbar">
                         <input
                             aria-label="Buscar alerta"
                             className="vcm-input vcm-input--sm"
@@ -288,39 +336,8 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
                             <option value="nombre-za">Nombre Z-A</option>
                         </select>
                     </div>
-                </div>
-                {alertasFiltradas.length === 0 ? (
-                    <p className="mt-3 border-y border-[var(--border)] py-6 text-center text-sm text-[var(--text-muted)]">No hay alertas para estos filtros.</p>
-                ) : (
-                    <div className="mt-3 overflow-x-auto rounded-lg border border-[var(--border)]">
-                        <table className="w-full min-w-[560px] border-collapse text-left text-sm">
-                            <thead className="vcm-thead border-y border-[var(--border)] text-[11px] font-bold uppercase tracking-wide">
-                                <tr>
-                                    <th className="px-3 py-2 font-semibold">Producto</th>
-                                    <th className="px-3 py-2 text-center font-semibold">Talla / Color</th>
-                                    <th className="px-3 py-2 text-center font-semibold">Stock</th>
-                                    <th className="px-3 py-2 text-center font-semibold">Estado</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-[var(--border)]">
-                                {alertasFiltradas.map((alerta) => {
-                                    const agotado = alerta.stock === 0;
-                                    return (
-                                        <tr className="hover:bg-[var(--primary-soft)]" key={alerta.sku}>
-                                            <td className="px-3 py-2">
-                                                <p className="font-medium text-[var(--text)]">{alerta.nombre}</p>
-                                                <p className="font-mono text-[10px] text-[var(--text-muted)]">{alerta.codigoProducto}</p>
-                                            </td>
-                                            <td className="px-3 py-2 text-center text-[var(--text-soft)]">{[alerta.talla && alerta.talla.toLowerCase() !== 'unica' ? alerta.talla : '', alerta.color].filter(Boolean).join(' / ') || '—'}</td>
-                                            <td className={`px-3 py-2 text-center font-semibold tabular-nums ${agotado ? 'text-red-400' : 'text-[var(--text-soft)]'}`}>{num(alerta.stock)}</td>
-                                            <td className="px-3 py-2 text-center"><span className={badgeEstado(agotado ? 'AGOTADO' : alerta.estado)}>{agotado ? 'Agotado' : alerta.estado}</span></td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
+                </AdminSectionHeader>
+                <TablaAlertas alertas={alertasFiltradas} />
                 <div className="mt-2 overflow-hidden rounded-lg border border-[var(--border)]">
                     <PaginationControls page={resumen.alertaPage} limit={resumen.alertaLimit} total={resumen.alertasStockBajoTotal} totalPages={resumen.alertaTotalPages} onPageChange={setPaginaAlertas} onLimitChange={(limite) => { setPaginaAlertas(1); setLimiteAlertas(limite); }} />
                 </div>
