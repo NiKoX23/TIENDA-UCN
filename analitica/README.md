@@ -12,21 +12,18 @@ por el backend actual).
 
 ## PostgreSQL de solo lectura
 
-Configura en el entorno del contenedor `ANALYTICS_DB_USER` y
-`ANALYTICS_DB_PASSWORD` con credenciales dedicadas. La API falla al iniciar la
-consulta si no están configuradas y marca como de solo lectura cada transacción.
-No reutilices `DB_USER` de la aplicación para estas credenciales.
+Configura `ANALYTICS_DB_PASSWORD` en `.env`. Compose crea el usuario dedicado
+`tienda_analytics` al inicializar una base nueva y le concede lectura únicamente
+sobre las tablas requeridas por el análisis. Cada transacción analítica también
+se marca como de solo lectura.
 
-Conéctate como propietario de la base y sustituye los valores de ejemplo para
-crear y dar permisos al usuario (las credenciales se configuran por separado en
-el entorno del servicio):
+En un volumen existente, aplica el mismo aprovisionamiento y recrea el servicio
+de analítica desde la raíz del proyecto:
 
-```sql
-CREATE ROLE tienda_analytics LOGIN PASSWORD 'cambia-esta-clave';
-GRANT CONNECT ON DATABASE tienda TO tienda_analytics;
-GRANT USAGE ON SCHEMA public TO tienda_analytics;
-GRANT SELECT ON facturas, salidas, variantes_producto, productos, categorias,
-  documentos_tac TO tienda_analytics;
+```powershell
+podman cp .\backend\scripts\analytics-readonly-init.sh tienda-db:/tmp/analytics-readonly-init.sh
+podman exec tienda-db sh /tmp/analytics-readonly-init.sh
+podman compose -f podman-compose.yml up -d --no-build --force-recreate analitica
 ```
 
 La consulta incluye facturas normales y ventas TAC con ambas firmas en estado

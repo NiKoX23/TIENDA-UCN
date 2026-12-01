@@ -35,10 +35,12 @@ END;
 $$ LANGUAGE plpgsql;
 
 DROP TRIGGER IF EXISTS variantes_sin_talla_fuera_de_ropa ON variantes_producto;
+DROP TRIGGER IF EXISTS variantes_sin_talla_fuera_de_ropa ON variantes_producto;
 CREATE TRIGGER variantes_sin_talla_fuera_de_ropa
 BEFORE INSERT OR UPDATE OF codigo_producto, talla ON variantes_producto
 FOR EACH ROW EXECUTE FUNCTION normalizar_talla_variante();
 
+DROP TRIGGER IF EXISTS producto_categoria_sin_tallas ON productos;
 DROP TRIGGER IF EXISTS producto_categoria_sin_tallas ON productos;
 CREATE TRIGGER producto_categoria_sin_tallas
 AFTER UPDATE OF id_categoria ON productos

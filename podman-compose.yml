@@ -17,6 +17,7 @@ services:
       - ./docs/vendedor_responsable_facturas.sql:/docker-entrypoint-initdb.d/04-vendedor-responsable-facturas.sql:ro
       - ./docs/documentos_tac_archivos.sql:/docker-entrypoint-initdb.d/05-documentos-tac-archivos.sql:ro
       - ./docs/productos_imagenes.sql:/docker-entrypoint-initdb.d/06-productos-imagenes.sql:ro
+      - ./backend/scripts/analytics-readonly-init.sh:/docker-entrypoint-initdb.d/07-analytics-readonly.sh:ro
     ports:
       - "127.0.0.1:5432:5432"
     healthcheck:
@@ -71,6 +72,7 @@ services:
     env_file: .env
     environment:
       DB_HOST: postgres
+      ANALYTICS_DB_USER: tienda_analytics
     depends_on:
       postgres:
         condition: service_healthy

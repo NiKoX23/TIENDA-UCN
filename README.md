@@ -38,6 +38,8 @@ El archivo `.env` debe definir:
 | `DB_PASSWORD` | Contraseña de PostgreSQL |
 | `JWT_SECRET` | Clave usada para firmar las sesiones |
 | `CORS_ORIGIN` | Origen autorizado para las solicitudes del backend |
+| `ADMIN_EMAILS` | Correos separados por coma que reciben rol de administrador al registrarse |
+| `ANALYTICS_DB_PASSWORD` | Contraseña del usuario PostgreSQL de solo lectura usado por analítica |
 
 `DB_PORT` usa `5432` por defecto y `BACKEND_PORT` usa `3000`. Para habilitar el inicio de sesión con Google, se deben definir también `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`.
 
@@ -50,6 +52,16 @@ El servicio PostgreSQL carga `backend/src/reservas/reserva-schema.sql` automáti
 ```powershell
 podman cp .\backend\src\reservas\reserva-schema.sql tienda-db:/tmp/reserva-schema.sql
 podman exec tienda-db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f /tmp/reserva-schema.sql'
+```
+
+`docs/DB.sql` ya define la tabla `usuarios`. Usa `backend/src/auth/usuario-schema.sql` solo para una base antigua que todavía no tenga esa tabla; no lo agregues como segundo script de inicialización junto con `DB.sql`.
+
+Si el backend informa que no existe la relación `usuarios`, aplica su esquema al volumen existente y reinicia el backend:
+
+```powershell
+podman cp .\backend\src\auth\usuario-schema.sql tienda-db:/tmp/usuario-schema.sql
+podman exec tienda-db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f /tmp/usuario-schema.sql'
+podman compose -f podman-compose.yml restart backend
 ```
 
 La migración `docs/vendedor_responsable_facturas.sql` también se aplica automáticamente al crear una base nueva. En un volumen existente, aplícala después del esquema de reservas:
@@ -75,7 +87,8 @@ Para consultar los registros:
 podman compose -f podman-compose.yml logs -f
 ```
 
-La aplicación se sirve en `http://localhost`. Nginx enruta las solicitudes de `/api` al backend y las solicitudes de `/prediccion` al servicio de análisis.
+La aplicación se sirve en `http://localhost`. Nginx enruta las solicitudes de `/api` al backend y las solicitudes de `/prediccion` al servicio de análisis. Las rutas `/prediccion/resumen` y `/prediccion/registro-ventas` se bloquean en el proxy público; el dashboard accede a esos datos por la red interna de contenedores.
+
 ## Desarrollo y validación
 
 El frontend y el backend se pueden ejecutar por separado desde sus directorios, después de instalar sus dependencias:
