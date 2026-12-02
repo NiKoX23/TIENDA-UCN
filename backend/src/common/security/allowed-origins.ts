@@ -1,3 +1,30 @@
+export function parseFrontendOrigin(value?: string): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    throw new Error('FRONTEND_URL debe ser una URL absoluta HTTP(S).');
+  }
+
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    !url.hostname ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error(
+      'FRONTEND_URL debe ser una URL HTTP(S) sin credenciales, parámetros ni fragmento.',
+    );
+  }
+
+  return url.origin;
+}
+
 export function parseAllowedOrigins(
   values: Array<string | undefined>,
   requireHttps = false,

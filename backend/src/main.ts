@@ -3,12 +3,18 @@ import { ValidationPipe } from '@nestjs/common';
 import type { CustomOrigin } from '@nestjs/common/interfaces/external/cors-options.interface';
 import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
-import { parseAllowedOrigins } from './common/security/allowed-origins';
+import {
+  parseAllowedOrigins,
+  parseFrontendOrigin,
+} from './common/security/allowed-origins';
 import { createCookieOriginGuard } from './common/security/origin-guard';
 
 async function bootstrap() {
   const allowedOrigins = parseAllowedOrigins(
-    [process.env.CORS_ORIGIN, process.env.FRONTEND_URL],
+    [
+      process.env.CORS_ORIGIN,
+      parseFrontendOrigin(process.env.FRONTEND_URL),
+    ],
     process.env.NODE_ENV === 'production',
   );
 

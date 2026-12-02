@@ -1,6 +1,24 @@
-import { parseAllowedOrigins } from './allowed-origins';
+import {
+  parseAllowedOrigins,
+  parseFrontendOrigin,
+} from './allowed-origins';
 
 describe('parseAllowedOrigins', () => {
+  it('uses the origin of FRONTEND_URL while allowing a public path prefix', () => {
+    expect(
+      parseFrontendOrigin('https://tienda.example.com/fasol/tienda-ucn/'),
+    ).toBe('https://tienda.example.com');
+  });
+
+  it('rejects invalid FRONTEND_URL values', () => {
+    expect(() => parseFrontendOrigin('not-a-url')).toThrow(
+      'FRONTEND_URL debe ser una URL absoluta HTTP(S).',
+    );
+    expect(() =>
+      parseFrontendOrigin('https://tienda.example.com/?token=secret'),
+    ).toThrow('FRONTEND_URL debe ser una URL HTTP(S)');
+  });
+
   it('normalizes and deduplicates comma-separated origins', () => {
     expect(
       parseAllowedOrigins([
