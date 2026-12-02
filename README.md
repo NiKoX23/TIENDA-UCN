@@ -44,7 +44,7 @@ Los valores de `.env.example` son solo de muestra. Sustitúyelos antes de usar l
 
 ## Base de datos y permisos
 
-En una base nueva, PostgreSQL inicializa `docs/DB.sql` y `docs/catalogo.sql`. Las migraciones incrementales versionadas de `backend/migrations` se registran en `schema_migrations` y las ejecuta `db-migrations`. No vuelvas a ejecutar los scripts iniciales sobre una base con datos.
+En una base nueva, PostgreSQL inicializa `docs/DB.sql` y `docs/catalogo.sql`. El healthcheck comprueba que PostgreSQL acepte conexiones TCP antes de iniciar `db-migrations`, también durante el arranque inicial. Las migraciones incrementales versionadas de `backend/migrations` se registran en `schema_migrations` y las ejecuta `db-migrations`. No vuelvas a ejecutar los scripts iniciales sobre una base con datos.
 
 `db-roles` configura el usuario de aplicación con permisos de lectura y escritura sobre las tablas existentes, sin permisos para crear tablas, roles o bases de datos. Analítica recibe una cuenta de solo lectura. Las migraciones usan temporalmente la cuenta administrativa; el backend y analítica no la reciben. Conserva los volúmenes `db_data`, `minio_data` y `product_images` al detener o actualizar el stack.
 
