@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import type { Usuario } from '../services/auth.service';
 import BackToStore from '../components/BackToStore';
@@ -13,6 +14,14 @@ import PaginationControls from '../components/PaginationControls';
 import type { PaginatedResponse } from '../services/pagination';
 import { exportarTodo, exportarUsuarios } from '../services/export.service';
 import PrecargarUsuarioModal from './PrecargarUsuarioModal';
+import UserAvatarMenu from '../components/UserAvatarMenu';
+import MobileScrollableBar from '../components/MobileScrollableBar';
+import MobileFilterSheet, {
+    MobileAppliedFilterChips,
+    MobileFilterAccordion,
+    MobileFilterChoices,
+} from '../components/MobileFilterSheet';
+import { ADMIN_TABS, type AdminTabId } from './adminTabs';
 const InventarioTab = lazy(() => import('./InventarioTab'));
 const DashboardTab = lazy(() => import('./DashboardTab'));
 const VentasTab = lazy(() => import('./VentasTab'));
@@ -25,22 +34,10 @@ interface AdminPanelProps {
     tema: 'dark' | 'light';
     onToggleTema: () => void;
     usuario: Usuario;
+    onLogout: () => void;
 }
 
-type TabId = 'inicio' | 'inventario' | 'ventas' | 'tac' | 'reservas' | 'vendedores' | 'analista' | 'usuarios';
-
-const TABS: { id: TabId; label: string }[] = [
-    { id: 'inicio', label: 'Inicio' },
-    { id: 'inventario', label: 'Inventario' },
-    { id: 'ventas', label: 'Ventas' },
-    { id: 'tac', label: 'Control TAC' },
-    { id: 'reservas', label: 'Reservas' },
-    { id: 'vendedores', label: 'Vendedores' },
-    { id: 'analista', label: 'Análisis predictivo' },
-    { id: 'usuarios', label: 'Usuarios' },
-];
-
-const CONTENIDO_TAB: Record<TabId, { titulo: string; descripcion: string }> = {
+const CONTENIDO_TAB: Record<AdminTabId, { titulo: string; descripcion: string }> = {
     inicio: {
         titulo: 'Panel de administración',
         descripcion: 'Indicadores del negocio, productos y alertas de inventario.',
@@ -87,6 +84,8 @@ function mensajeError(e: unknown): string {
 
 type FiltroRol = AdminRole | 'todos';
 type ClaveOrden = 'nombre' | 'rol';
+type OrdenUsuarioMovil = 'nombre-asc' | 'nombre-desc' | 'rol-asc' | 'rol-desc';
+interface FiltrosUsuarioMovil { rol: FiltroRol; orden: OrdenUsuarioMovil }
 type Confirmacion =
     | { tipo: 'borrar'; usuario: AdminUsuario }
     | { tipo: 'rol'; usuario: AdminUsuario; nuevoRol: AdminRole };
@@ -111,8 +110,9 @@ function normalizarNombre(nombre: string): string {
         );
 }
 
-export default function AdminPanel({ tema, onToggleTema, usuario }: AdminPanelProps) {
-    const [tab, setTab] = useState<TabId>('inicio');
+export default function AdminPanel({ tema, onToggleTema, usuario, onLogout }: AdminPanelProps) {
+    const navigate = useNavigate();
+    const [tab, setTab] = useState<AdminTabId>('inicio');
     const [usuarios, setUsuarios] = useState<AdminUsuario[]>([]);
     const [paginaUsuarios, setPaginaUsuarios] = useState<PaginatedResponse<AdminUsuario>>({ items: [], page: 1, limit: 10, total: 0, totalPages: 1 });
     const [paginaUsuario, setPaginaUsuario] = useState(1);
@@ -335,6 +335,13 @@ export default function AdminPanel({ tema, onToggleTema, usuario }: AdminPanelPr
         }
     };
 
+    const seleccionarTab = (nextTab: string) => {
+        const selected = ADMIN_TABS.find((item) => item.id === nextTab);
+        if (!selected) return;
+        setTab(selected.id);
+        if (selected.id === 'usuarios') recargarUsuarios();
+    };
+
     const confirmacionQuitaVendedor =
         confirmacion?.tipo === 'rol' &&
         confirmacion.usuario.esVendedor &&
@@ -343,14 +350,31 @@ export default function AdminPanel({ tema, onToggleTema, usuario }: AdminPanelPr
     if (tab === 'analista') {
         return (
             <Suspense fallback={<div className="analista-state" role="status">Cargando análisis…</div>}>
-                <AnalistaTab />
+                <AnalistaTab
+                    tema={tema}
+                    onToggleTema={onToggleTema}
+                    usuario={usuario}
+                    onLogout={onLogout}
+                    onSelectTab={seleccionarTab}
+                />
             </Suspense>
         );
     }
 
     return (
         <main className="vcm-page vcm-admin-page flex flex-col items-center px-5 pb-12 pt-8">
-            <BackToStore className="mb-8 self-start" />
+            <div className="admin-mobile-topbar">
+                <BackToStore className="admin-mobile-back" />
+                <button
+                    type="button"
+                    className="admin-mobile-theme-toggle"
+                    aria-label={tema === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+                    onClick={onToggleTema}
+                >
+                    {tema === 'dark' ? '☀' : '☾'}
+                </button>
+            </div>
+            <BackToStore className="admin-desktop-back mb-8 self-start" />
 
             <div className="vcm-card w-full max-w-[1600px] overflow-hidden shadow-2xl">
                 <div className="vcm-hero vcm-admin-hero px-8 py-9 max-[480px]:px-5">
@@ -370,30 +394,51 @@ export default function AdminPanel({ tema, onToggleTema, usuario }: AdminPanelPr
                             >
                                 {exportandoTodo ? 'Exportando...' : 'Exportar todo'}
                             </button>
+                            <UserAvatarMenu
+                                className="admin-mobile-account"
+                                usuario={usuario}
+                                tema={tema}
+                                onToggleTema={onToggleTema}
+                                onLogin={() => navigate('/login')}
+                                onPerfil={() => navigate('/perfil')}
+                                onReservas={() => navigate('/reservas')}
+                                onMisHorarios={() => navigate('/mis-horarios')}
+                                onVendedorReservas={() => navigate('/vendedor/reservas')}
+                                onMisVentas={() => navigate('/vendedor/ventas')}
+                                onAdmin={() => setTab('inicio')}
+                                onLogout={onLogout}
+                            />
                         </div>
                     </div>
                 </div>
                 <div className="vcm-bar" aria-hidden="true" />
+                <MobileScrollableBar
+                    className="admin-mobile-tabs"
+                    items={ADMIN_TABS}
+                    activeId={tab}
+                    ariaLabel="Secciones del panel"
+                    role="tablist"
+                    itemRole="tab"
+                    onSelect={seleccionarTab}
+                />
 
                 <div className="p-8 max-[480px]:p-5">
                     <div className="admin-tabs-scroll">
                         <div className="admin-tabs" role="tablist" aria-label="Secciones del panel">
-                            {TABS.map((t) => (
+                            {ADMIN_TABS.map((t) => (
                                 <button
                                     key={t.id}
                                     type="button"
                                     role="tab"
                                     aria-selected={tab === t.id}
-                                    onClick={() => {
-                                        setTab(t.id);
-                                        if (t.id === 'usuarios') recargarUsuarios();
-                                    }}
+                                    onClick={() => seleccionarTab(t.id)}
                                     className={`vcm-chip${tab === t.id ? ' vcm-chip--active' : ''}`}
                                 >
                                     {t.label}
                                 </button>
                             ))}
                         </div>
+                        <p className="admin-tabs-hint" aria-hidden="true">Desliza para ver todas las secciones →</p>
                     </div>
 
                     {errorVisible && <p className="vcm-alert mt-4 text-center" role="alert">{errorVisible}</p>}
@@ -485,6 +530,70 @@ export default function AdminPanel({ tema, onToggleTema, usuario }: AdminPanelPr
                                         </button>
                                     </div>
                                 </AdminSectionHeader>
+                                <div className="admin-mobile-filters admin-users-mobile-filters">
+                                    <MobileFilterSheet<FiltrosUsuarioMovil>
+                                        title="Filtros de usuarios"
+                                        values={{
+                                            rol: filtroRol,
+                                            orden: `${claveOrden}-${ordenAscendente ? 'asc' : 'desc'}` as OrdenUsuarioMovil,
+                                        }}
+                                        emptyValue={{ rol: 'todos', orden: 'nombre-asc' }}
+                                        activeCount={Number(filtroRol !== 'todos') + Number(claveOrden !== 'nombre' || !ordenAscendente) + Number(Boolean(busquedaUsuarios.trim()))}
+                                        sortLabel={`${claveOrden === 'nombre' ? 'Nombre' : 'Rol'} · ${ordenAscendente ? 'A-Z' : 'Z-A'}`}
+                                        onApply={(filters) => {
+                                            seleccionarFiltroRol(filters.rol);
+                                            const [campo, direccion] = filters.orden.split('-');
+                                            setClaveOrden(campo === 'rol' ? 'rol' : 'nombre');
+                                            setOrdenAscendente(direccion === 'asc');
+                                        }}
+                                    >
+                                        {(draft, update, section) => (
+                                            <>
+                                                <MobileFilterAccordion title="Rol" open={section === 'filters'}>
+                                                    <MobileFilterChoices
+                                                        value={draft.rol}
+                                                        options={[
+                                                            { value: 'todos', label: 'Todos' },
+                                                            { value: 'usuario', label: 'Usuario' },
+                                                            { value: 'vendedor', label: 'Vendedor' },
+                                                            { value: 'admin', label: 'Admin' },
+                                                        ]}
+                                                        onChange={(value) => update('rol', value)}
+                                                    />
+                                                </MobileFilterAccordion>
+                                                <MobileFilterAccordion title="Ordenar por" open={section === 'sort'}>
+                                                    <MobileFilterChoices
+                                                        value={draft.orden}
+                                                        options={[
+                                                            { value: 'nombre-asc', label: 'Nombre A-Z' },
+                                                            { value: 'nombre-desc', label: 'Nombre Z-A' },
+                                                            { value: 'rol-asc', label: 'Rol A-Z' },
+                                                            { value: 'rol-desc', label: 'Rol Z-A' },
+                                                        ]}
+                                                        onChange={(value) => update('orden', value)}
+                                                    />
+                                                </MobileFilterAccordion>
+                                            </>
+                                        )}
+                                    </MobileFilterSheet>
+                                    <MobileAppliedFilterChips
+                                        chips={[
+                                            ...(busquedaUsuarios.trim()
+                                                ? [{ id: 'users-search', label: `Búsqueda: ${busquedaUsuarios.trim()}`, onRemove: () => setBusquedaUsuarios('') }]
+                                                : []),
+                                            ...(filtroRol !== 'todos'
+                                                ? [{ id: 'users-role', label: `Rol: ${filtroRol}`, onRemove: () => seleccionarFiltroRol('todos') }]
+                                                : []),
+                                            ...(claveOrden !== 'nombre' || !ordenAscendente
+                                                ? [{
+                                                    id: 'users-order',
+                                                    label: `Orden: ${claveOrden === 'nombre' ? 'Nombre' : 'Rol'} ${ordenAscendente ? 'A-Z' : 'Z-A'}`,
+                                                    onRemove: () => { setClaveOrden('nombre'); setOrdenAscendente(true); },
+                                                }]
+                                                : []),
+                                        ]}
+                                    />
+                                </div>
                                 {precargaAbierta && (
                                     <PrecargarUsuarioModal
                                         onCerrar={() => setPrecargaAbierta(false)}

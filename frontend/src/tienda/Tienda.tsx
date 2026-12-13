@@ -23,6 +23,12 @@ import { mensajeErrorApi } from '../utils/mensajeErrorApi';
 import { usePaginacion } from '../hooks/usePaginacion';
 import Paginacion from '../components/Paginacion';
 import ImagenProducto from '../components/ImagenProducto';
+import MobileFilterSheet, {
+  MobileAppliedFilterChips,
+  MobileFilterAccordion,
+  MobileFilterChoices,
+  MobileFilterEmptyState,
+} from '../components/MobileFilterSheet';
 
 interface TiendaProps {
   usuario: Usuario | null;
@@ -35,6 +41,15 @@ interface TiendaProps {
 }
 
 type Orden = 'disponibles' | 'menor' | 'mayor';
+type FiltrosTienda = { categoria: string; orden: Orden };
+
+const FILTROS_TIENDA_VACIOS: FiltrosTienda = { categoria: 'todos', orden: 'disponibles' };
+
+const opcionesOrdenTienda = [
+  { value: 'disponibles', label: 'Disponibles primero' },
+  { value: 'menor', label: 'Menor precio' },
+  { value: 'mayor', label: 'Mayor precio' },
+] as const;
 
 function categoriaProducto(categoria: string): string {
   const categoriaNormalizada = categoria.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -144,7 +159,7 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
     return Math.min(...mismos.map((p) => p.precio));
   }, [destacado, productos]);
 
-  const hayFiltros = categoriaActiva !== 'todos' || busqueda !== '';
+  const hayFiltros = categoriaActiva !== 'todos' || busqueda.trim() !== '' || orden !== 'disponibles';
 
   const abrirLogin = () => {
     setModalLoginAbierto(false);
@@ -258,6 +273,7 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
   const limpiarFiltros = () => {
     setCategoriaActiva('todos');
     setBusqueda('');
+    setOrden('disponibles');
   };
 
   const explorarProductos = () => {
@@ -363,9 +379,49 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
         onCarrito={handleCarrito}
       />
 
+      <div className="storefront-mobile-toolbar-row" role="group" aria-label="Controles del catálogo">
+        <p className="storefront-mobile-result-count" aria-live="polite">
+          {cargandoProductos
+            ? 'Cargando productos…'
+            : `${productosFiltrados.length} ${productosFiltrados.length === 1 ? 'producto' : 'productos'}`}
+        </p>
+        <div className="storefront-mobile-toolbar-actions">
+          <MobileFilterSheet
+            title="Filtrar productos"
+            values={{ categoria: categoriaActiva, orden }}
+            emptyValue={FILTROS_TIENDA_VACIOS}
+            activeCount={Number(categoriaActiva !== 'todos') + Number(orden !== 'disponibles') + Number(Boolean(busqueda.trim()))}
+            sortLabel={opcionesOrdenTienda.find((opcion) => opcion.value === orden)?.label}
+            onApply={(filtros) => {
+              setCategoriaActiva(filtros.categoria);
+              setOrden(filtros.orden);
+            }}
+          >
+            {(draft, update, section) => (
+              <>
+                <MobileFilterAccordion title="Categoría" open={section === 'filters'}>
+                  <MobileFilterChoices
+                    value={draft.categoria}
+                    options={categorias.map(({ id, label }) => ({ value: id, label }))}
+                    onChange={(value) => update('categoria', value)}
+                  />
+                </MobileFilterAccordion>
+                <MobileFilterAccordion title="Ordenar por" open={section === 'sort'}>
+                  <MobileFilterChoices
+                    value={draft.orden}
+                    options={[...opcionesOrdenTienda]}
+                    onChange={(value) => update('orden', value)}
+                  />
+                </MobileFilterAccordion>
+              </>
+            )}
+          </MobileFilterSheet>
+        </div>
+      </div>
+
       <div className="mx-auto max-w-[1240px] px-4 sm:px-8">
         {/* ───────── Hero ───────── */}
-        <section className="grid gap-5 pt-8 lg:grid-cols-[1.4fr_1fr]" aria-label="Bienvenida">
+        <section className="storefront-home-hero grid gap-5 pt-8 lg:grid-cols-[1.4fr_1fr]" aria-label="Bienvenida">
           <div className="vcm-hero flex min-h-[300px] flex-col justify-center p-8 sm:p-12">
             <BrandBlocks variant="hero" />
             <div className="vcm-hero__content flex flex-col gap-4">
@@ -374,21 +430,34 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
               <p className="max-w-[460px] text-base leading-relaxed opacity-90">
                 Polerones, accesorios y papelería oficial para toda la comunidad universitaria.
               </p>
-              <div className="mt-2 flex flex-wrap gap-3">
+              <div className="storefront-hero-actions mt-2 flex flex-wrap gap-3">
                 <button type="button" className="vcm-btn vcm-btn--primary h-12 px-6" onClick={explorarProductos}>
                   Ver catálogo
                 </button>
                 {destacado && precioDesdeDestacado !== null && (
-                  <button
-                    type="button"
-                    className="vcm-btn vcm-btn--ghost h-12 px-6"
-                    onClick={() => {
-                      setCategoriaActiva(destacado.categoria);
-                      explorarProductos();
-                    }}
-                  >
-                    {destacado.categoria} desde {formatearCLP(precioDesdeDestacado)}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="storefront-hero-featured-desktop vcm-btn vcm-btn--ghost h-12 px-6"
+                      onClick={() => {
+                        setCategoriaActiva(destacado.categoria);
+                        explorarProductos();
+                      }}
+                    >
+                      {destacado.categoria} desde {formatearCLP(precioDesdeDestacado)}
+                    </button>
+                    <a
+                      className="storefront-hero-featured-mobile"
+                      href="#productos"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        setCategoriaActiva(destacado.categoria);
+                        explorarProductos();
+                      }}
+                    >
+                      {destacado.categoria} desde {formatearCLP(precioDesdeDestacado)}
+                    </a>
+                  </>
                 )}
               </div>
             </div>
@@ -419,8 +488,30 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
           </div>
         </section>
 
-        {/* ───────── Filtros ───────── */}
-        <div className="flex flex-wrap items-center gap-2.5 pt-7">
+        <div className="storefront-mobile-applied-filters">
+          <MobileAppliedFilterChips
+            chips={[
+              ...(categoriaActiva !== 'todos'
+                ? [{
+                    id: 'categoria',
+                    label: `Categoría: ${categorias.find((categoria) => categoria.id === categoriaActiva)?.label ?? 'Favoritos'}`,
+                    onRemove: () => setCategoriaActiva('todos'),
+                  }]
+                : []),
+              ...(busqueda.trim()
+                ? [{ id: 'busqueda', label: `Búsqueda: ${busqueda.trim()}`, onRemove: () => setBusqueda('') }]
+                : []),
+              ...(orden !== 'disponibles'
+                ? [{
+                    id: 'orden',
+                    label: `Orden: ${opcionesOrdenTienda.find((opcion) => opcion.value === orden)?.label ?? ''}`,
+                    onRemove: () => setOrden('disponibles'),
+                  }]
+                : []),
+            ]}
+          />
+        </div>
+        <div className="storefront-desktop-filters flex flex-wrap items-center gap-2.5 pt-7">
           <nav className="flex gap-2.5 overflow-x-auto pb-1" aria-label="Filtrar por categoría">
             {categorias.map((categoria) => (
               <button
@@ -454,13 +545,13 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
           <div className="mb-4 flex items-baseline gap-3">
             <h2 id="catalogo-titulo" className="text-2xl font-extrabold">Catálogo</h2>
             {!cargandoProductos && !errorProductos && (
-              <p className="text-sm text-[var(--text-soft)]" aria-live="polite">
+              <p className="storefront-catalog-count text-sm text-[var(--text-soft)]" aria-live="polite">
                 {productosFiltrados.length} {productosFiltrados.length === 1 ? 'producto' : 'productos'}
               </p>
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="storefront-catalog-grid grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {cargandoProductos && Array.from({ length: 4 }, (_, indice) => (
               <div className="ucn-skeleton h-[360px] rounded-2xl" key={`producto-cargando-${indice}`} aria-hidden="true" />
             ))}
@@ -556,9 +647,10 @@ export default function Tienda({ usuario, tema, onToggleTema, onPerfil, onLogin,
             })}
 
             {!cargandoProductos && !errorProductos && productosFiltrados.length === 0 && (
-              <div className="vcm-card col-span-full flex flex-col items-center gap-3 px-6 py-10 text-center">
+              <div className="storefront-no-results vcm-card col-span-full flex flex-col items-center gap-3 px-6 py-10 text-center">
                 <p className="font-semibold text-[var(--text-soft)]">No encontramos productos con esos filtros.</p>
-                <button type="button" className="vcm-btn vcm-btn--surface" onClick={limpiarFiltros}>
+                <MobileFilterEmptyState active={hayFiltros} onClear={limpiarFiltros} />
+                <button type="button" className="storefront-desktop-empty-clear vcm-btn vcm-btn--surface" onClick={limpiarFiltros}>
                   Limpiar búsqueda y filtros
                 </button>
               </div>

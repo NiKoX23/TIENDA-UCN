@@ -25,6 +25,12 @@ import InputCLP from '../components/InputCLP';
 import type { PaginatedResponse } from '../services/pagination';
 import { exportarInventario } from '../services/export.service';
 import AdminSectionHeader from '../components/AdminSectionHeader';
+import MobileFilterSheet, {
+    MobileAppliedFilterChips,
+    MobileFilterAccordion,
+    MobileFilterChoices,
+    MobileFilterEmptyState,
+} from '../components/MobileFilterSheet';
 
 const inputCls =
     'admin-form-field w-full rounded-xl px-3 py-2 text-sm outline-none focus:border-violet-400/60';
@@ -1097,7 +1103,7 @@ export default function InventarioTab() {
                 <button type="button" className={`${botonSecundarioCls} rounded-md`} onClick={() => void recargar()}>Refrescar</button>
                 </div>
             </AdminSectionHeader>
-            <div className="admin-inventory-filterbar">
+            <div className="admin-inventory-filterbar admin-filter-desktop">
                 <input aria-label="Buscar por nombre o SKU" value={busqueda} onChange={(e) => cambiarFiltro(setBusqueda, e.target.value)} placeholder="Buscar producto o SKU" className={`${inputCls} admin-inventory-filterbar__search rounded-md`} />
                 <select aria-label="Filtrar por categoría" value={categoriaFiltro} onChange={(e) => cambiarFiltro(setCategoriaFiltro, e.target.value)} className={`${inputCls} rounded-md`}>
                     <option value="">Todas las categorías</option>{categorias.map((categoria) => <option key={categoria.idCategoria} value={categoria.nombre}>{categoria.nombre}</option>)}
@@ -1106,6 +1112,67 @@ export default function InventarioTab() {
                     <option value="">Todos los estados</option><option value="AGOTADO">Agotado</option><option value="CRITICO">Crítico</option><option value="BAJO">Bajo</option><option value="NORMAL">Normal</option>
                 </select>
                 <p aria-live="polite" className="admin-inventory-filterbar__count">{paginaInventario.total} {paginaInventario.total === 1 ? 'producto' : 'productos'}</p>
+            </div>
+            <div className="admin-mobile-filters">
+                <input
+                    aria-label="Buscar por nombre o SKU"
+                    value={busqueda}
+                    onChange={(event) => cambiarFiltro(setBusqueda, event.target.value)}
+                    placeholder="Buscar producto o SKU"
+                    className="vcm-input admin-mobile-filter-search"
+                    type="search"
+                />
+                <MobileFilterSheet
+                    title="Filtros de inventario"
+                    values={{ categoria: categoriaFiltro, estado: estadoFiltro }}
+                    emptyValue={{ categoria: '', estado: '' }}
+                    activeCount={Number(Boolean(busqueda.trim())) + Number(Boolean(categoriaFiltro)) + Number(Boolean(estadoFiltro))}
+                    onApply={(filters) => {
+                        cambiarFiltro(setCategoriaFiltro, filters.categoria);
+                        cambiarFiltro(setEstadoFiltro, filters.estado);
+                    }}
+                >
+                    {(draft, update) => (
+                        <>
+                            <MobileFilterAccordion title="Categoría" open>
+                                <MobileFilterChoices
+                                    value={draft.categoria}
+                                    options={[
+                                        { value: '', label: 'Todas las categorías' },
+                                        ...categorias.map((categoria) => ({ value: categoria.nombre, label: categoria.nombre })),
+                                    ]}
+                                    onChange={(value) => update('categoria', value)}
+                                />
+                            </MobileFilterAccordion>
+                            <MobileFilterAccordion title="Estado del stock">
+                                <MobileFilterChoices
+                                    value={draft.estado}
+                                    options={[
+                                        { value: '', label: 'Todos los estados' },
+                                        { value: 'AGOTADO', label: 'Agotado' },
+                                        { value: 'CRITICO', label: 'Crítico' },
+                                        { value: 'BAJO', label: 'Bajo' },
+                                        { value: 'NORMAL', label: 'Normal' },
+                                    ]}
+                                    onChange={(value) => update('estado', value)}
+                                />
+                            </MobileFilterAccordion>
+                        </>
+                    )}
+                </MobileFilterSheet>
+                <MobileAppliedFilterChips
+                    chips={[
+                        ...(busqueda.trim()
+                            ? [{ id: 'inventory-search', label: `Búsqueda: ${busqueda.trim()}`, onRemove: () => cambiarFiltro(setBusqueda, '') }]
+                            : []),
+                        ...(categoriaFiltro
+                            ? [{ id: 'inventory-category', label: `Categoría: ${categoriaFiltro}`, onRemove: () => cambiarFiltro(setCategoriaFiltro, '') }]
+                            : []),
+                        ...(estadoFiltro
+                            ? [{ id: 'inventory-stock', label: `Stock: ${estadoFiltro}`, onRemove: () => cambiarFiltro(setEstadoFiltro, '') }]
+                            : []),
+                    ]}
+                />
             </div>
             </section>
 
@@ -1296,7 +1363,19 @@ export default function InventarioTab() {
                             );
                         })}
                     </div>
-                    {gruposFiltrados.length === 0 && <p className="px-4 py-10 text-center text-sm text-slate-400">{paginaInventario.total === 0 && !busqueda && !categoriaFiltro && !estadoFiltro ? 'Aún no hay productos en el inventario.' : 'No hay productos que coincidan con estos filtros.'}</p>}
+                    {gruposFiltrados.length === 0 && (
+                        <>
+                            <p className="admin-desktop-empty px-4 py-10 text-center text-sm text-slate-400">{paginaInventario.total === 0 && !busqueda && !categoriaFiltro && !estadoFiltro ? 'Aún no hay productos en el inventario.' : 'No hay productos que coincidan con estos filtros.'}</p>
+                            <MobileFilterEmptyState
+                                active={Boolean(busqueda.trim()) || Boolean(categoriaFiltro) || Boolean(estadoFiltro)}
+                                onClear={() => {
+                                    cambiarFiltro(setBusqueda, '');
+                                    cambiarFiltro(setCategoriaFiltro, '');
+                                    cambiarFiltro(setEstadoFiltro, '');
+                                }}
+                            />
+                        </>
+                    )}
                 </div>
                 </>
             )}

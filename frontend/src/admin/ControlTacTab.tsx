@@ -23,6 +23,12 @@ import { exportarTac } from '../services/export.service';
 import PaginationControls from '../components/PaginationControls';
 import InputCLP from '../components/InputCLP';
 import AdminSectionHeader from '../components/AdminSectionHeader';
+import MobileFilterSheet, {
+    MobileAppliedFilterChips,
+    MobileFilterAccordion,
+    MobileFilterChoices,
+    MobileFilterEmptyState,
+} from '../components/MobileFilterSheet';
 
 const inputCls =
     'tac-filter-input w-full';
@@ -302,7 +308,7 @@ export default function ControlTacTab() {
     return (
         <div className="tac-control-panel vcm-admin-view mt-6">
             <div className="tac-panel-surface admin-summary-bar flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-4">
-                <div className="flex flex-wrap gap-2.5 text-sm font-semibold">
+                <div className="tac-summary-status flex flex-wrap gap-2.5 text-sm font-semibold">
                     <button type="button" aria-pressed={filtroEstado === 'todos'} onClick={() => setFiltroEstado('todos')} className="tac-filter-chip tac-filter-chip--primary">
                         <strong className="text-base tabular-nums">{resumen.total}</strong><span>documentos</span>
                     </button>
@@ -345,7 +351,7 @@ export default function ControlTacTab() {
                 descripcion={`${lista.total} de ${resumen.total} documentos TAC`}
                 className="mt-5"
             >
-                <div className="admin-toolbar admin-toolbar--filters">
+                <div className="admin-toolbar admin-toolbar--filters admin-filter-desktop">
                     <input
                         aria-label="Buscar documentos TAC"
                         className="tac-filter-input sm:w-64"
@@ -378,6 +384,83 @@ export default function ControlTacTab() {
                     </select>
                 </div>
             </AdminSectionHeader>
+            <div className="admin-mobile-filters">
+                <input
+                    aria-label="Buscar documentos TAC"
+                    className="vcm-input admin-mobile-filter-search"
+                    onChange={(event) => setBusqueda(event.target.value)}
+                    placeholder="Buscar TAC o producto"
+                    type="search"
+                    value={busqueda}
+                />
+                <MobileFilterSheet<{ estado: typeof filtroEstado; orden: typeof orden }>
+                    title="Filtros de Control TAC"
+                    values={{ estado: filtroEstado, orden }}
+                    emptyValue={{ estado: 'todos', orden: 'fecha-desc' }}
+                    activeCount={Number(Boolean(busqueda.trim())) + Number(filtroEstado !== 'todos') + Number(orden !== 'fecha-desc')}
+                    sortLabel={({
+                        'fecha-desc': 'Fecha reciente',
+                        'fecha-asc': 'Fecha antigua',
+                        total: 'Mayor total',
+                        producto: 'Producto A-Z',
+                    })[orden]}
+                    onApply={(filters) => {
+                        setFiltroEstado(filters.estado);
+                        setOrden(filters.orden);
+                    }}
+                >
+                    {(draft, update, section) => (
+                        <>
+                            <MobileFilterAccordion title="Estado" open={section === 'filters'}>
+                                <MobileFilterChoices<typeof filtroEstado>
+                                    value={draft.estado}
+                                    options={[
+                                        { value: 'todos', label: 'Todos los estados' },
+                                        { value: 'Aprobado', label: 'Aprobado' },
+                                        { value: 'Pendiente', label: 'Pendiente' },
+                                        { value: 'Rechazado', label: 'Rechazado' },
+                                    ]}
+                                    onChange={(value) => update('estado', value)}
+                                />
+                            </MobileFilterAccordion>
+                            <MobileFilterAccordion title="Ordenar por" open={section === 'sort'}>
+                                <MobileFilterChoices<typeof orden>
+                                    value={draft.orden}
+                                    options={[
+                                        { value: 'fecha-desc', label: 'Fecha reciente' },
+                                        { value: 'fecha-asc', label: 'Fecha antigua' },
+                                        { value: 'total', label: 'Mayor total' },
+                                        { value: 'producto', label: 'Producto A-Z' },
+                                    ]}
+                                    onChange={(value) => update('orden', value)}
+                                />
+                            </MobileFilterAccordion>
+                        </>
+                    )}
+                </MobileFilterSheet>
+                <MobileAppliedFilterChips
+                    chips={[
+                        ...(busqueda.trim()
+                            ? [{ id: 'tac-search', label: `Búsqueda: ${busqueda.trim()}`, onRemove: () => setBusqueda('') }]
+                            : []),
+                        ...(filtroEstado !== 'todos'
+                            ? [{ id: 'tac-status', label: `Estado: ${filtroEstado}`, onRemove: () => setFiltroEstado('todos') }]
+                            : []),
+                        ...(orden !== 'fecha-desc'
+                            ? [{
+                                id: 'tac-order',
+                                label: `Orden: ${({
+                                    'fecha-desc': 'Fecha reciente',
+                                    'fecha-asc': 'Fecha antigua',
+                                    total: 'Mayor total',
+                                    producto: 'Producto A-Z',
+                                })[orden]}`,
+                                onRemove: () => setOrden('fecha-desc'),
+                            }]
+                            : []),
+                    ]}
+                />
+            </div>
 
             {formularioAbierto && createPortal(
                 <div
@@ -587,6 +670,14 @@ export default function ControlTacTab() {
                             <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-[var(--bg-800)] text-xl text-[var(--text-soft)]" aria-hidden="true">⌕</div>
                             <p className="mt-3 font-semibold">{resumen.total === 0 ? 'Aún no hay documentos TAC' : 'No encontramos documentos con esos filtros'}</p>
                             <p className="mt-1 text-sm">{resumen.total === 0 ? 'Crea un documento nuevo para verlo aquí.' : 'Prueba con otra búsqueda o estado.'}</p>
+                            <MobileFilterEmptyState
+                                active={Boolean(busqueda.trim()) || filtroEstado !== 'todos' || orden !== 'fecha-desc'}
+                                onClear={() => {
+                                    setBusqueda('');
+                                    setFiltroEstado('todos');
+                                    setOrden('fecha-desc');
+                                }}
+                            />
                         </div>
                     )}
                     <PaginationControls

@@ -1,9 +1,12 @@
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
 import escudoUcn from '../assets/icons/Escudo-UCN.png';
 import { categorias } from '../productos/Productos';
 import type { Usuario } from '../services/auth.service';
 import UserAvatarMenu from './UserAvatarMenu';
 import { BrandLockup } from './brand/BrandLogo';
+import MobileBottomNav from './MobileBottomNav';
+import MobileScrollableBar from './MobileScrollableBar';
 
 interface StoreHeaderProps {
   usuario: Usuario | null;
@@ -43,10 +46,13 @@ export default function StoreHeader({
   onCarrito,
 }: StoreHeaderProps) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [cuentaAbierta, setCuentaAbierta] = useState(false);
   const categoriasMenu = categorias.filter((categoria) => categoria.id !== 'todos');
 
   return (
-    <header className="vcm-header sticky top-0 z-20 shadow-md shadow-black/10">
+    <>
+    <header className="vcm-header storefront-header sticky top-0 z-20 shadow-md shadow-black/10">
       <div className="vcm-bar" aria-hidden="true" />
       <div className="mx-auto flex max-w-[1240px] flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3 sm:px-8">
         <a className="flex items-center gap-3 whitespace-nowrap text-lg font-extrabold" href={import.meta.env.BASE_URL}>
@@ -93,10 +99,10 @@ export default function StoreHeader({
           />
         </div>
 
-        <div className="ml-auto flex items-center gap-2.5 lg:ml-0">
+        <div className="storefront-header-actions ml-auto flex items-center gap-2.5 lg:ml-0">
           <button
             type="button"
-            className="vcm-iconbtn"
+            className="store-header-favorites vcm-iconbtn"
             aria-label={`Favoritos (${favoritos})`}
             aria-pressed={categoriaActiva === 'favoritos'}
             onClick={onFavoritos}
@@ -108,7 +114,7 @@ export default function StoreHeader({
 
           <button
             type="button"
-            className="vcm-btn vcm-btn--primary relative gap-2 px-4 text-sm"
+            className="store-header-cart vcm-btn vcm-btn--primary relative gap-2 px-4 text-sm"
             aria-label={`Carrito (${carritoCantidad})`}
             data-reserva-focus-fallback
             onClick={onCarrito}
@@ -127,7 +133,7 @@ export default function StoreHeader({
 
           <button
             type="button"
-            className="vcm-iconbtn"
+            className="store-header-theme vcm-iconbtn"
             onClick={onToggleTema}
             aria-label={tema === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
             title={tema === 'dark' ? 'Modo claro' : 'Modo oscuro'}
@@ -137,6 +143,11 @@ export default function StoreHeader({
 
           <UserAvatarMenu
             usuario={usuario}
+            tema={tema}
+            onToggleTema={onToggleTema}
+            open={cuentaAbierta}
+            onOpenChange={setCuentaAbierta}
+            className="store-header-account"
             onLogin={onLogin}
             onPerfil={onPerfil}
             onReservas={() => navigate('/reservas')}
@@ -148,6 +159,40 @@ export default function StoreHeader({
           />
         </div>
       </div>
+      {location.pathname === '/' && (
+        <MobileScrollableBar
+          className="storefront-mobile-categories"
+          items={categorias.map(({ id, label }) => ({ id, label }))}
+          activeId={categoriaActiva}
+          ariaLabel="Categorías de productos"
+          onSelect={(categoria) => {
+            onSelectCategoria(categoria);
+            if (location.pathname !== '/') navigate('/');
+          }}
+        />
+      )}
     </header>
+    <MobileBottomNav
+      active={location.pathname === '/' ? (categoriaActiva === 'favoritos' ? 'favoritos' : 'inicio') : undefined}
+      favoritos={favoritos}
+      carritoCantidad={carritoCantidad}
+      onInicio={() => {
+        if (location.pathname === '/') window.scrollTo({ top: 0, behavior: 'smooth' });
+        else navigate('/');
+      }}
+      onCategorias={() => {
+        if (location.pathname !== '/') {
+          navigate('/');
+          return;
+        }
+        onSelectCategoria('todos');
+        window.setTimeout(() => document.getElementById('productos')?.scrollIntoView({ behavior: 'smooth' }), 0);
+      }}
+      onFavoritos={onFavoritos}
+      onCarrito={onCarrito}
+      onCuenta={() => setCuentaAbierta((actual) => !actual)}
+      cuentaAbierta={cuentaAbierta}
+    />
+    </>
   );
 }

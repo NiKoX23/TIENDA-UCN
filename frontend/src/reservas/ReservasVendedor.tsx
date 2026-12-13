@@ -41,7 +41,7 @@ export default function ReservasVendedor({
         onFavoritos={() => navigate('/')}
         onCarrito={() => navigate('/')}
       />
-      <main className="mx-auto w-full max-w-[1080px] px-4 pb-14 pt-8 sm:px-8">
+      <main className="storefront-mobile-nav-content mx-auto w-full max-w-[1080px] px-4 pb-14 pt-8 sm:px-8">
         <BackToStore className="mb-6" />
         <ReservasPanel
           administrador={false}

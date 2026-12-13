@@ -72,7 +72,7 @@ export default function App() {
                 !location.pathname.startsWith('/producto/') && (
                 <button
                     type="button"
-                    className="vcm-iconbtn fixed right-[76px] top-[18px] z-[100] text-lg shadow-lg max-[720px]:right-[68px] max-[720px]:top-3"
+                    className="vcm-iconbtn global-theme-toggle fixed right-[76px] top-[18px] z-[100] text-lg shadow-lg max-[720px]:right-[68px] max-[720px]:top-3"
                     onClick={() => setTema((actual) => (actual === 'dark' ? 'light' : 'dark'))}
                     aria-label={tema === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
                     title={tema === 'dark' ? 'Modo claro' : 'Modo oscuro'}
@@ -120,11 +120,17 @@ export default function App() {
                     />
                     <Route
                         path="/perfil"
-                        element={usuario ? <Perfil tema={tema} usuario={usuario} onLogout={handleLogout} onUpdated={setUsuario} /> : <Navigate to="/login" replace />}
+                        element={usuario ? <Perfil tema={tema} onToggleTema={() => setTema((actual) => (actual === 'dark' ? 'light' : 'dark'))} usuario={usuario} onLogout={handleLogout} onUpdated={setUsuario} /> : <Navigate to="/login" replace />}
                     />
                     <Route
                         path="/reservas"
-                        element={usuario ? <MisReservas /> : <Navigate to="/login" replace />}
+                        element={usuario ? <MisReservas
+                            usuario={usuario}
+                            tema={tema}
+                            onToggleTema={() => setTema((actual) => (actual === 'dark' ? 'light' : 'dark'))}
+                            onLogout={handleLogout}
+                            onAdmin={() => navigate('/admin')}
+                        /> : <Navigate to="/login" replace />}
                     />
                     <Route
                         path="/mis-horarios"
@@ -176,10 +182,10 @@ export default function App() {
                     />
                     <Route
                         path="/admin"
-                        element={!usuario ? <Navigate to="/login" replace /> : usuario.esAdmin ? <AdminPanel tema={tema} onToggleTema={() => setTema((actual) => (actual === 'dark' ? 'light' : 'dark'))} usuario={usuario} /> : <Navigate to="/" replace />}
+                        element={!usuario ? <Navigate to="/login" replace /> : usuario.esAdmin ? <AdminPanel tema={tema} onToggleTema={() => setTema((actual) => (actual === 'dark' ? 'light' : 'dark'))} usuario={usuario} onLogout={handleLogout} /> : <Navigate to="/" replace />}
                     />
-                    <Route path="/login" element={<Login tema={tema} onAuthenticated={setUsuario} />} />
-                    <Route path="/register" element={<Register tema={tema} onAuthenticated={setUsuario} />} />
+                    <Route path="/login" element={<Login tema={tema} onToggleTema={() => setTema((actual) => (actual === 'dark' ? 'light' : 'dark'))} onAuthenticated={setUsuario} />} />
+                    <Route path="/register" element={<Register tema={tema} onToggleTema={() => setTema((actual) => (actual === 'dark' ? 'light' : 'dark'))} onAuthenticated={setUsuario} />} />
                 </Routes>
                 </Suspense>
             )}

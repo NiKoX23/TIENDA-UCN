@@ -6,6 +6,8 @@ import { BrandBlocks, PatternStrip } from './BrandFigures'
 
 interface AuthShellProps {
   title: string
+  tema: 'dark' | 'light'
+  onToggleTema: () => void
   onSubmit: FormEventHandler<HTMLFormElement>
   children: ReactNode
 }
@@ -15,10 +17,21 @@ interface AuthShellProps {
  * tarjeta central y logo VcM abajo (el manual lo ubica arriba o abajo de la página)
  * junto al escudo UCN, con separación 2x.
  */
-export default function AuthShell({ title, onSubmit, children }: AuthShellProps) {
+export default function AuthShell({ title, tema, onToggleTema, onSubmit, children }: AuthShellProps) {
   return (
     <div className="vcm-auth">
-      <BackToStore className="fixed left-5 top-5 z-10 max-[480px]:left-3 max-[480px]:top-3" />
+      <div className="vcm-auth-controls">
+        <BackToStore />
+        <button
+          type="button"
+          className="vcm-iconbtn auth-theme-toggle"
+          onClick={onToggleTema}
+          aria-label={tema === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+          title={tema === 'dark' ? 'Modo claro' : 'Modo oscuro'}
+        >
+          {tema === 'dark' ? '☀' : '☾'}
+        </button>
+      </div>
 
       <section className="vcm-auth-brand" aria-label="Tienda oficial UCN Coquimbo">
         <BrandBlocks variant="login" />

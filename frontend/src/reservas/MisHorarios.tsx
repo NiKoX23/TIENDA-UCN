@@ -5,6 +5,12 @@ import BackToStore from '../components/BackToStore';
 import type { Usuario } from '../services/auth.service';
 import { listarMisHorarios, type HorarioVenta } from '../services/horarios-venta.service';
 import { mensajeErrorApi } from '../utils/mensajeErrorApi';
+import MobileFilterSheet, {
+  MobileAppliedFilterChips,
+  MobileFilterAccordion,
+  MobileFilterChoices,
+  MobileFilterEmptyState,
+} from '../components/MobileFilterSheet';
 
 type FiltroHorarios = 'proximos' | 'pasados' | 'todos';
 
@@ -248,7 +254,7 @@ export default function MisHorarios({
           </article>
         </section>
 
-        <div className="seller-shifts-filters" role="group" aria-label="Filtrar horarios">
+        <div className="seller-shifts-filters admin-filter-desktop" role="group" aria-label="Filtrar horarios">
           {([
             ['proximos', 'Próximos'],
             ['pasados', 'Pasados'],
@@ -264,6 +270,39 @@ export default function MisHorarios({
               {etiqueta}
             </button>
           ))}
+        </div>
+
+        <div className="admin-mobile-filters seller-shifts-mobile-filters">
+          <MobileFilterSheet<{ periodo: FiltroHorarios }>
+            title="Filtrar horarios"
+            values={{ periodo: filtro }}
+            emptyValue={{ periodo: 'proximos' }}
+            activeCount={Number(filtro !== 'proximos')}
+            onApply={(filters) => setFiltro(filters.periodo)}
+          >
+            {(draft, update) => (
+              <MobileFilterAccordion title="Periodo" open>
+                <MobileFilterChoices<FiltroHorarios>
+                  value={draft.periodo}
+                  options={[
+                    { value: 'proximos', label: 'Próximos' },
+                    { value: 'pasados', label: 'Pasados' },
+                    { value: 'todos', label: 'Todos' },
+                  ]}
+                  onChange={(value) => update('periodo', value)}
+                />
+              </MobileFilterAccordion>
+            )}
+          </MobileFilterSheet>
+          <MobileAppliedFilterChips
+            chips={filtro !== 'proximos'
+              ? [{
+                  id: 'my-shifts-period',
+                  label: `Periodo: ${filtro === 'pasados' ? 'Pasados' : 'Todos'}`,
+                  onRemove: () => setFiltro('proximos'),
+                }]
+              : []}
+          />
         </div>
 
         {error ? (
@@ -293,6 +332,10 @@ export default function MisHorarios({
                   : 'Aún no tienes horarios asignados.'}
             </h2>
             <p>Los nuevos turnos que te asigne administración aparecerán aquí.</p>
+            <MobileFilterEmptyState
+              active={filtro !== 'proximos'}
+              onClear={() => setFiltro('proximos')}
+            />
           </section>
         ) : (
           <div className="seller-shifts-groups">

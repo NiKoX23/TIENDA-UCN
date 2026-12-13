@@ -13,11 +13,28 @@ import AnalistaMainChart from './AnalistaMainChart';
 import AnalistaTopProductsCard from './AnalistaTopProductsCard';
 import AnalistaForecastTable from './AnalistaForecastTable';
 import AnalistaSummaryCard from './AnalistaSummaryCard';
+import UserAvatarMenu from '../components/UserAvatarMenu';
+import type { Usuario } from '../services/auth.service';
+import { useNavigate } from 'react-router-dom';
+import MobileScrollableBar from '../components/MobileScrollableBar';
+import MobileFilterSheet, {
+  MobileAppliedFilterChips,
+  MobileFilterAccordion,
+  MobileFilterChoices,
+  MobileFilterEmptyState,
+} from '../components/MobileFilterSheet';
+import { ADMIN_TABS, type AdminTabId } from './adminTabs';
 
 interface Categoria { idCategoria: number; nombre: string }
 interface Producto { codigoProducto: string; nombre: string; categoria: string }
 type FiltrosBorrador = FiltrosAnalisis;
 interface FiltrosEnviados { filtros: FiltrosAnalisis; run: number }
+interface FiltrosAnalisisMovil {
+  mesesHist: number;
+  categoria: string;
+  productoId: string;
+  meses: number;
+}
 
 function mensajeErrorAnalisis(error: unknown): string {
   if (axios.isAxiosError(error)) {
@@ -32,10 +49,19 @@ function mensajeErrorAnalisis(error: unknown): string {
   return 'No se pudo obtener el análisis. Inténtalo nuevamente.';
 }
 
-export default function AnalistaTab() {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+interface AnalistaTabProps {
+  tema: 'dark' | 'light';
+  onToggleTema: () => void;
+  usuario: Usuario;
+  onLogout: () => void;
+  onSelectTab: (tab: AdminTabId) => void;
+}
+
+export default function AnalistaTab({ tema, onToggleTema, usuario, onLogout, onSelectTab }: AnalistaTabProps) {
+  const [sidebarOpen, setSidebarOpen] = useState(() => !window.matchMedia('(max-width: 1024px)').matches);
   const [draft, setDraft] = useState<FiltrosBorrador>({ mesesHist: 12, meses: 3 });
   const [enviados, setEnviados] = useState<FiltrosEnviados | null>(null);
+  const navigate = useNavigate();
 
   const catalogo = useQuery({
     queryKey: ['analista-filtros-catalogo'],
@@ -59,12 +85,17 @@ export default function AnalistaTab() {
   const resultado = analisis.data;
   const tieneVentas = Boolean(resultado && resultado.ingresos.datos.length > 0);
 
-  const analizar = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const aplicarAnalisis = (filtros: FiltrosAnalisis) => {
+    setDraft(filtros);
     setEnviados({
-      filtros: { ...draft },
+      filtros: { ...filtros },
       run: Date.now(),
     });
+  };
+
+  const analizar = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    aplicarAnalisis(draft);
   };
 
   const actualizar = <K extends keyof FiltrosBorrador>(campo: K, valor: FiltrosBorrador[K]) => {
@@ -72,6 +103,44 @@ export default function AnalistaTab() {
   };
 
   return (
+    <>
+    <div className="admin-mobile-topbar analista-mobile-topbar">
+      <BackToStore className="admin-mobile-back" />
+      <button
+        type="button"
+        className="admin-mobile-theme-toggle"
+        aria-label={tema === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+        onClick={onToggleTema}
+      >
+        {tema === 'dark' ? '☀' : '☾'}
+      </button>
+      <UserAvatarMenu
+        className="analista-mobile-account"
+        usuario={usuario}
+        tema={tema}
+        onToggleTema={onToggleTema}
+        onLogin={() => navigate('/login')}
+        onPerfil={() => navigate('/perfil')}
+        onReservas={() => navigate('/reservas')}
+        onMisHorarios={() => navigate('/mis-horarios')}
+        onVendedorReservas={() => navigate('/vendedor/reservas')}
+        onMisVentas={() => navigate('/vendedor/ventas')}
+        onAdmin={() => navigate('/admin')}
+        onLogout={onLogout}
+      />
+    </div>
+    <MobileScrollableBar
+      className="admin-mobile-tabs analista-mobile-tabs"
+      items={ADMIN_TABS}
+      activeId="analista"
+      ariaLabel="Secciones del panel"
+      role="tablist"
+      itemRole="tab"
+      onSelect={(tab) => {
+        const selected = ADMIN_TABS.find((item) => item.id === tab);
+        if (selected) onSelectTab(selected.id);
+      }}
+    />
     <main className={`analista-layout${sidebarOpen ? '' : ' analista-layout--collapsed'}`}>
       <aside className={`analista-sidebar${sidebarOpen ? '' : ' analista-sidebar--collapsed'}`}>
         <div className="analista-sidebar__top">
@@ -135,29 +204,140 @@ export default function AnalistaTab() {
         )}
       </aside>
 
-      {!sidebarOpen && (
-        <button
-          type="button"
-          className="analista-open-filters"
-          onClick={() => setSidebarOpen(true)}
-          aria-label="Mostrar filtros"
-        >
-          Mostrar filtros
-        </button>
-      )}
-
       <section className="analista-content" aria-labelledby="analista-title">
         <header className="analista-heading">
           <div>
             <p className="analista-heading__crumb">TIENDA-UCN · Administración · Análisis predictivo</p>
             <h1 id="analista-title">Análisis predictivo</h1>
           </div>
+          <div className="analista-mobile-filter-panel">
+            <MobileFilterSheet<FiltrosAnalisisMovil>
+              title="Filtros de análisis"
+              values={{
+                mesesHist: draft.mesesHist,
+                categoria: draft.categoria ?? '',
+                productoId: draft.productoId ?? '',
+                meses: draft.meses,
+              }}
+              emptyValue={{ mesesHist: 12, categoria: '', productoId: '', meses: 3 }}
+              activeCount={
+                Number(draft.mesesHist !== 12) +
+                Number(Boolean(draft.categoria)) +
+                Number(Boolean(draft.productoId)) +
+                Number(draft.meses !== 3)
+              }
+              onApply={(filters) => aplicarAnalisis({
+                mesesHist: filters.mesesHist,
+                categoria: filters.categoria || undefined,
+                productoId: filters.productoId || undefined,
+                meses: filters.meses,
+              })}
+            >
+              {(filterDraft, update, section) => (
+                <>
+                  <MobileFilterAccordion title="Periodo histórico" open={section === 'filters'}>
+                    <MobileFilterChoices
+                      value={filterDraft.mesesHist}
+                      options={[
+                        { value: 6, label: 'Últimos 6 meses' },
+                        { value: 12, label: 'Últimos 12 meses' },
+                        { value: 24, label: 'Últimos 24 meses' },
+                        { value: 36, label: 'Últimos 36 meses' },
+                      ]}
+                      onChange={(value) => update('mesesHist', value)}
+                    />
+                  </MobileFilterAccordion>
+                  <MobileFilterAccordion title="Categoría">
+                    <MobileFilterChoices
+                      value={filterDraft.categoria}
+                      options={[
+                        { value: '', label: 'Todas' },
+                        ...(catalogo.data?.categorias ?? []).map((categoria) => ({
+                          value: categoria.nombre,
+                          label: categoria.nombre,
+                        })),
+                      ]}
+                      onChange={(value) => {
+                        update('categoria', value);
+                        update('productoId', '');
+                      }}
+                    />
+                  </MobileFilterAccordion>
+                  <MobileFilterAccordion title="Producto">
+                    <MobileFilterChoices
+                      value={filterDraft.productoId}
+                      options={[
+                        { value: '', label: 'Todos' },
+                        ...(catalogo.data?.productos ?? [])
+                          .filter((producto) => !filterDraft.categoria || producto.categoria === filterDraft.categoria)
+                          .map((producto) => ({
+                            value: producto.codigoProducto,
+                            label: producto.nombre,
+                          })),
+                      ]}
+                      onChange={(value) => update('productoId', value)}
+                    />
+                  </MobileFilterAccordion>
+                  <MobileFilterAccordion title="Meses a proyectar" open={section === 'sort'}>
+                    <MobileFilterChoices
+                      value={filterDraft.meses}
+                      options={[1, 3, 6, 12].map((meses) => ({
+                        value: meses,
+                        label: `${meses} ${meses === 1 ? 'mes' : 'meses'}`,
+                      }))}
+                      onChange={(value) => update('meses', value)}
+                    />
+                  </MobileFilterAccordion>
+                </>
+              )}
+            </MobileFilterSheet>
+            <MobileAppliedFilterChips
+              chips={[
+                ...(draft.mesesHist !== 12
+                  ? [{
+                      id: 'analytics-history',
+                      label: `Histórico: ${draft.mesesHist} meses`,
+                      onRemove: () => aplicarAnalisis({ ...draft, mesesHist: 12 }),
+                    }]
+                  : []),
+                ...(draft.categoria
+                  ? [{
+                      id: 'analytics-category',
+                      label: `Categoría: ${draft.categoria}`,
+                      onRemove: () => aplicarAnalisis({ ...draft, categoria: undefined, productoId: undefined }),
+                    }]
+                  : []),
+                ...(draft.productoId
+                  ? [{
+                      id: 'analytics-product',
+                      label: `Producto: ${catalogo.data?.productos.find((producto) => producto.codigoProducto === draft.productoId)?.nombre ?? draft.productoId}`,
+                      onRemove: () => aplicarAnalisis({ ...draft, productoId: undefined }),
+                    }]
+                  : []),
+                ...(draft.meses !== 3
+                  ? [{
+                      id: 'analytics-forecast',
+                      label: `Proyección: ${draft.meses} meses`,
+                      onRemove: () => aplicarAnalisis({ ...draft, meses: 3 }),
+                    }]
+                  : []),
+              ]}
+            />
+          </div>
         </header>
 
         {!enviados && <div className="analista-state" role="status">Selecciona los filtros y presiona «Analizar» para generar la predicción.</div>}
         {analisis.isFetching && <div className="analista-state" role="status" aria-live="polite"><span className="analista-spinner" /> Analizando las ventas…</div>}
         {analisis.isError && <div className="analista-state analista-state--error" role="alert">{mensajeErrorAnalisis(analisis.error)}</div>}
-        {analisis.isSuccess && !tieneVentas && <div className="analista-state" role="status">No hay ventas completadas para los filtros seleccionados.</div>}
+        {analisis.isSuccess && !tieneVentas && (
+          <div className="analista-state" role="status">
+            No hay ventas completadas para los filtros seleccionados.
+            <MobileFilterEmptyState
+              active={draft.mesesHist !== 12 || Boolean(draft.categoria) || Boolean(draft.productoId) || draft.meses !== 3}
+              onClear={() => aplicarAnalisis({ mesesHist: 12, meses: 3 })}
+            />
+          </div>
+        )}
         {resultado && tieneVentas && (
           <>
             <AnalistaKpiCards prediccion={resultado.prediccion} resumen={resultado.resumen} />
@@ -173,5 +353,6 @@ export default function AnalistaTab() {
         )}
       </section>
     </main>
+    </>
   );
 }

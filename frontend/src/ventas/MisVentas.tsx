@@ -8,6 +8,12 @@ import { listarMisVentas, type BoletaVenta, type OrdenBoleta } from '../services
 import type { TipoVenta } from '../services/ventas.service';
 import { mensajeErrorApi } from '../utils/mensajeErrorApi';
 import { formatearCLP } from '../utils/precio';
+import MobileFilterSheet, {
+  MobileAppliedFilterChips,
+  MobileFilterAccordion,
+  MobileFilterChoices,
+  MobileFilterEmptyState,
+} from '../components/MobileFilterSheet';
 
 interface MisVentasProps {
   usuario: Usuario;
@@ -131,7 +137,7 @@ export default function MisVentas({
           <p>Historial de ventas asociadas a tu cuenta, con filtros por fecha y tipo.</p>
         </header>
 
-        <section className="vcm-card mt-6 grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Filtros de ventas">
+        <section className="vcm-card mt-6 grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3 admin-filter-desktop" aria-label="Filtros de ventas">
           <label className="text-sm font-semibold">
             Desde
             <input
@@ -190,11 +196,89 @@ export default function MisVentas({
           </label>
         </section>
 
+        <div className="admin-mobile-filters seller-sales-mobile-filters">
+          <MobileFilterSheet<{ desde: string; hasta: string; tipo: 'todos' | TipoVenta; orden: OrdenBoleta }>
+            title="Filtros de ventas"
+            values={{ desde, hasta, tipo, orden }}
+            emptyValue={{ desde: '', hasta: '', tipo: 'todos', orden: 'fecha-desc' }}
+            activeCount={Number(Boolean(busqueda.trim())) + Number(Boolean(desde)) + Number(Boolean(hasta)) + Number(tipo !== 'todos') + Number(orden !== 'fecha-desc')}
+            sortLabel={orden === 'fecha-desc' ? 'Más recientes' : 'Más antiguas'}
+            onApply={(filters) => {
+              setDesde(filters.desde);
+              setHasta(filters.hasta);
+              setTipo(filters.tipo);
+              setOrden(filters.orden);
+              setPagina(1);
+            }}
+          >
+            {(draft, update, section) => (
+              <>
+                <MobileFilterAccordion title="Rango de fechas" open={section === 'filters'}>
+                  <div className="grid gap-3">
+                    <label className="text-sm font-semibold">
+                      Desde
+                      <input
+                        className="vcm-input mt-1"
+                        type="date"
+                        value={draft.desde}
+                        max={draft.hasta || undefined}
+                        onChange={(event) => update('desde', event.target.value)}
+                      />
+                    </label>
+                    <label className="text-sm font-semibold">
+                      Hasta
+                      <input
+                        className="vcm-input mt-1"
+                        type="date"
+                        value={draft.hasta}
+                        min={draft.desde || undefined}
+                        onChange={(event) => update('hasta', event.target.value)}
+                      />
+                    </label>
+                  </div>
+                </MobileFilterAccordion>
+                <MobileFilterAccordion title="Tipo de venta">
+                  <MobileFilterChoices<'todos' | TipoVenta>
+                    value={draft.tipo}
+                    options={[
+                      { value: 'todos', label: 'Todos' },
+                      { value: 'normal', label: 'Normal' },
+                      { value: 'tac', label: 'TAC' },
+                    ]}
+                    onChange={(value) => update('tipo', value)}
+                  />
+                </MobileFilterAccordion>
+                <MobileFilterAccordion title="Ordenar por" open={section === 'sort'}>
+                  <MobileFilterChoices<OrdenBoleta>
+                    value={draft.orden}
+                    options={[
+                      { value: 'fecha-desc', label: 'Más recientes' },
+                      { value: 'fecha-asc', label: 'Más antiguas' },
+                    ]}
+                    onChange={(value) => update('orden', value)}
+                  />
+                </MobileFilterAccordion>
+              </>
+            )}
+          </MobileFilterSheet>
+          <MobileAppliedFilterChips
+            chips={[
+              ...(busqueda.trim()
+                ? [{ id: 'my-sales-search', label: `Búsqueda: ${busqueda.trim()}`, onRemove: () => { setBusqueda(''); setPagina(1); } }]
+                : []),
+              ...(desde ? [{ id: 'my-sales-from', label: `Desde: ${desde}`, onRemove: () => { setDesde(''); setPagina(1); } }] : []),
+              ...(hasta ? [{ id: 'my-sales-until', label: `Hasta: ${hasta}`, onRemove: () => { setHasta(''); setPagina(1); } }] : []),
+              ...(tipo !== 'todos' ? [{ id: 'my-sales-type', label: `Tipo: ${tipo.toUpperCase()}`, onRemove: () => { setTipo('todos'); setPagina(1); } }] : []),
+              ...(orden !== 'fecha-desc' ? [{ id: 'my-sales-order', label: 'Orden: Más antiguas', onRemove: () => { setOrden('fecha-desc'); setPagina(1); } }] : []),
+            ]}
+          />
+        </div>
+
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--text-soft)]">
           <span>{total} {total === 1 ? 'venta' : 'ventas'}</span>
           <button
             type="button"
-            className="vcm-btn vcm-btn--surface vcm-btn--sm"
+            className="seller-sales-clear-button vcm-btn vcm-btn--surface vcm-btn--sm"
             onClick={() => {
               setBusqueda('');
               setDesde('');
@@ -222,6 +306,17 @@ export default function MisVentas({
             <span aria-hidden="true">$</span>
             <h2>{busqueda || desde || hasta || tipo !== 'todos' ? 'No hay ventas con esos filtros.' : 'Aún no tienes ventas asignadas.'}</h2>
             <p>Las ventas registradas a tu nombre aparecerán aquí.</p>
+            <MobileFilterEmptyState
+              active={Boolean(busqueda.trim()) || Boolean(desde) || Boolean(hasta) || tipo !== 'todos' || orden !== 'fecha-desc'}
+              onClear={() => {
+                setBusqueda('');
+                setDesde('');
+                setHasta('');
+                setTipo('todos');
+                setOrden('fecha-desc');
+                setPagina(1);
+              }}
+            />
           </section>
         ) : (
           <div className="mt-4 space-y-4">

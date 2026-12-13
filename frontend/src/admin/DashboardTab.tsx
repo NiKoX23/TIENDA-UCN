@@ -10,6 +10,12 @@ import {
 import CountUp from '../components/brand/CountUp';
 import PaginationControls from '../components/PaginationControls';
 import AdminSectionHeader from '../components/AdminSectionHeader';
+import MobileFilterSheet, {
+    MobileAppliedFilterChips,
+    MobileFilterAccordion,
+    MobileFilterChoices,
+    MobileFilterEmptyState,
+} from '../components/MobileFilterSheet';
 
 const botonSecundarioCls = 'vcm-btn vcm-btn--surface vcm-btn--sm';
 
@@ -72,7 +78,15 @@ interface DashboardTabProps {
     onToggleTema: () => void;
 }
 
-function TablaProductos({ productos }: { productos: ResumenProducto[] }) {
+function TablaProductos({
+    productos,
+    filtrosActivos,
+    onLimpiarFiltros,
+}: {
+    productos: ResumenProducto[];
+    filtrosActivos: boolean;
+    onLimpiarFiltros: () => void;
+}) {
     return (
         <>
             <div className="vcm-admin-table-shell mt-3 overflow-x-auto rounded-lg border border-[var(--border)]">
@@ -103,16 +117,32 @@ function TablaProductos({ productos }: { productos: ResumenProducto[] }) {
                             ))}
                         </tbody>
                     </table>
-                {productos.length === 0 && <p className="py-6 text-center text-sm text-[var(--text-muted)]">No hay productos que coincidan.</p>}
+                {productos.length === 0 && (
+                    <>
+                        <p className="admin-desktop-empty py-6 text-center text-sm text-[var(--text-muted)]">No hay productos que coincidan.</p>
+                        <MobileFilterEmptyState active={filtrosActivos} onClear={onLimpiarFiltros} />
+                    </>
+                )}
             </div>
         </>
     );
 }
 
-function TablaAlertas({ alertas }: { alertas: AlertaStock[] }) {
+function TablaAlertas({
+    alertas,
+    filtrosActivos,
+    onLimpiarFiltros,
+}: {
+    alertas: AlertaStock[];
+    filtrosActivos: boolean;
+    onLimpiarFiltros: () => void;
+}) {
     if (alertas.length === 0) {
         return (
-            <p className="mt-3 border-y border-[var(--border)] py-6 text-center text-sm text-[var(--text-muted)]">No hay alertas para estos filtros.</p>
+            <>
+                <p className="admin-desktop-empty mt-3 border-y border-[var(--border)] py-6 text-center text-sm text-[var(--text-muted)]">No hay alertas para estos filtros.</p>
+                <MobileFilterEmptyState active={filtrosActivos} onClear={onLimpiarFiltros} />
+            </>
         );
     }
     return (
@@ -223,6 +253,30 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
     const { general, ventas, controlTac } = resumen;
     const productosFiltrados = resumen.resumenPorProducto;
     const alertasFiltradas = resumen.alertasStockBajo;
+    const ordenesProducto = [
+        { value: 'ingreso', label: 'Mayor ingreso' },
+        { value: 'stock', label: 'Menor stock' },
+        { value: 'vendidos', label: 'Más vendidos' },
+        { value: 'porcentaje', label: 'Mayor % vendido' },
+        { value: 'nombre', label: 'Nombre A-Z' },
+    ] as const;
+    const ordenesAlerta = [
+        { value: 'prioridad', label: 'Prioridad' },
+        { value: 'stock', label: 'Menor stock' },
+        { value: 'nombre-az', label: 'Nombre A-Z' },
+        { value: 'nombre-za', label: 'Nombre Z-A' },
+    ] as const;
+    const limpiarFiltrosProducto = () => {
+        setBusquedaProducto('');
+        setOrdenProducto('nombre');
+        setPaginaProductos(1);
+    };
+    const limpiarFiltrosAlerta = () => {
+        setBusquedaAlerta('');
+        setFiltroAlerta('todos');
+        setOrdenAlerta('prioridad');
+        setPaginaAlertas(1);
+    };
 
     return (
         <div>
@@ -235,7 +289,7 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
 
             <section className="mt-6">
                 <TituloSeccion>Resumen general</TituloSeccion>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="admin-kpi-grid mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                     <KpiCard etiqueta="Productos activos" valor={num(general.totalProductos)} />
                     <KpiCard etiqueta="Unidades iniciales" valor={num(general.totalUnidadesIniciales)} />
                     <KpiCard etiqueta="Stock actual" valor={num(general.stockActualTotal)} />
@@ -246,7 +300,7 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
 
             <section className="mt-8 border-t border-[var(--border)] pt-5">
                 <TituloSeccion>Ventas</TituloSeccion>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="admin-kpi-grid mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <KpiCard etiqueta="Total ventas" valor={num(ventas.totalVentas)} />
                     <KpiCard etiqueta="Ventas normales" valor={num(ventas.ventasNormales)} />
                     <KpiCard etiqueta="Ventas TAC" valor={num(ventas.ventasTac)} />
@@ -259,7 +313,7 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
 
             <section className="mt-8 border-t border-[var(--border)] pt-5">
                 <TituloSeccion>Control TAC</TituloSeccion>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="admin-kpi-grid mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <KpiCard etiqueta="Total documentos" valor={num(controlTac.totalDocumentos)} />
                     <KpiCard etiqueta="Aprobados" valor={num(controlTac.aprobados)} />
                     <KpiCard etiqueta="Pendientes" valor={num(controlTac.pendientes)} />
@@ -269,7 +323,7 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
 
             <section className="mt-8 border-t border-[var(--border)] pt-5">
                 <AdminSectionHeader titulo="Resumen por producto">
-                    <div className="admin-toolbar">
+                    <div className="admin-toolbar admin-filter-desktop">
                         <button
                             aria-checked={tema === 'dark'}
                             aria-label="Modo oscuro"
@@ -295,15 +349,58 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
                             value={busquedaProducto}
                         />
                         <select aria-label="Ordenar productos" className="vcm-select vcm-select--sm" onChange={(event) => { setOrdenProducto(event.target.value); setPaginaProductos(1); }} value={ordenProducto}>
-                            <option value="ingreso">Mayor ingreso</option>
-                            <option value="stock">Menor stock</option>
-                            <option value="vendidos">Más vendidos</option>
-                            <option value="porcentaje">Mayor % vendido</option>
-                            <option value="nombre">Nombre A-Z</option>
+                            {ordenesProducto.map((opcion) => (
+                                <option key={opcion.value} value={opcion.value}>{opcion.label}</option>
+                            ))}
                         </select>
                     </div>
                 </AdminSectionHeader>
-                <TablaProductos productos={productosFiltrados} />
+                <div className="admin-mobile-filters">
+                    <input
+                        aria-label="Buscar producto"
+                        className="vcm-input admin-mobile-filter-search"
+                        onChange={(event) => { setBusquedaProducto(event.target.value); setPaginaProductos(1); }}
+                        placeholder="Buscar producto"
+                        type="search"
+                        value={busquedaProducto}
+                    />
+                    <MobileFilterSheet
+                        title="Filtros de productos"
+                        values={{ orden: ordenProducto }}
+                        emptyValue={{ orden: 'nombre' }}
+                        activeCount={Number(Boolean(busquedaProducto.trim())) + Number(ordenProducto !== 'nombre')}
+                        sortLabel={ordenesProducto.find((opcion) => opcion.value === ordenProducto)?.label}
+                        onApply={(filters) => {
+                            setOrdenProducto(filters.orden);
+                            setPaginaProductos(1);
+                        }}
+                    >
+                        {(draft, update, section) => (
+                            <MobileFilterAccordion title="Ordenar por" open={section === 'sort' || section === 'filters'}>
+                                <MobileFilterChoices
+                                    value={draft.orden}
+                                    options={[...ordenesProducto]}
+                                    onChange={(value) => update('orden', value)}
+                                />
+                            </MobileFilterAccordion>
+                        )}
+                    </MobileFilterSheet>
+                    <MobileAppliedFilterChips
+                        chips={[
+                            ...(busquedaProducto.trim()
+                                ? [{ id: 'producto-search', label: `Búsqueda: ${busquedaProducto.trim()}`, onRemove: () => { setBusquedaProducto(''); setPaginaProductos(1); } }]
+                                : []),
+                            ...(ordenProducto !== 'nombre'
+                                ? [{ id: 'producto-order', label: `Orden: ${ordenesProducto.find((opcion) => opcion.value === ordenProducto)?.label ?? ''}`, onRemove: () => { setOrdenProducto('nombre'); setPaginaProductos(1); } }]
+                                : []),
+                        ]}
+                    />
+                </div>
+                <TablaProductos
+                    productos={productosFiltrados}
+                    filtrosActivos={Boolean(busquedaProducto.trim()) || ordenProducto !== 'nombre'}
+                    onLimpiarFiltros={limpiarFiltrosProducto}
+                />
                 <div className="mt-2 overflow-hidden rounded-lg border border-[var(--border)]">
                     <PaginationControls page={resumen.productoPage} limit={resumen.productoLimit} total={resumen.resumenPorProductoTotal} totalPages={resumen.productoTotalPages} onPageChange={setPaginaProductos} onLimitChange={(limite) => { setPaginaProductos(1); setLimiteProductos(limite); }} />
                 </div>
@@ -314,7 +411,7 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
                     titulo="Alertas de stock bajo"
                     descripcion={`${num(resumen.alertasStockBajoTotal)} variantes requieren atención`}
                 >
-                    <div className="admin-toolbar">
+                    <div className="admin-toolbar admin-filter-desktop">
                         <input
                             aria-label="Buscar alerta"
                             className="vcm-input vcm-input--sm"
@@ -337,7 +434,70 @@ export default function DashboardTab({ tema, onToggleTema }: DashboardTabProps) 
                         </select>
                     </div>
                 </AdminSectionHeader>
-                <TablaAlertas alertas={alertasFiltradas} />
+                <div className="admin-mobile-filters">
+                    <input
+                        aria-label="Buscar alerta"
+                        className="vcm-input admin-mobile-filter-search"
+                        onChange={(event) => { setBusquedaAlerta(event.target.value); setPaginaAlertas(1); }}
+                        placeholder="Buscar alerta"
+                        type="search"
+                        value={busquedaAlerta}
+                    />
+                    <MobileFilterSheet
+                        title="Filtros de alertas"
+                        values={{ estado: filtroAlerta, orden: ordenAlerta }}
+                        emptyValue={{ estado: 'todos', orden: 'prioridad' }}
+                        activeCount={Number(Boolean(busquedaAlerta.trim())) + Number(filtroAlerta !== 'todos') + Number(ordenAlerta !== 'prioridad')}
+                        sortLabel={ordenesAlerta.find((opcion) => opcion.value === ordenAlerta)?.label}
+                        onApply={(filters) => {
+                            setFiltroAlerta(filters.estado);
+                            setOrdenAlerta(filters.orden);
+                            setPaginaAlertas(1);
+                        }}
+                    >
+                        {(draft, update, section) => (
+                            <>
+                                <MobileFilterAccordion title="Estado" open={section === 'filters'}>
+                                    <MobileFilterChoices
+                                        value={draft.estado}
+                                        options={[
+                                            { value: 'todos', label: 'Todos los estados' },
+                                            { value: 'agotado', label: 'Agotado' },
+                                            { value: 'critico', label: 'Crítico' },
+                                            { value: 'bajo', label: 'Bajo' },
+                                        ]}
+                                        onChange={(value) => update('estado', value)}
+                                    />
+                                </MobileFilterAccordion>
+                                <MobileFilterAccordion title="Ordenar por" open={section === 'sort'}>
+                                    <MobileFilterChoices
+                                        value={draft.orden}
+                                        options={[...ordenesAlerta]}
+                                        onChange={(value) => update('orden', value)}
+                                    />
+                                </MobileFilterAccordion>
+                            </>
+                        )}
+                    </MobileFilterSheet>
+                    <MobileAppliedFilterChips
+                        chips={[
+                            ...(busquedaAlerta.trim()
+                                ? [{ id: 'alerta-search', label: `Búsqueda: ${busquedaAlerta.trim()}`, onRemove: () => { setBusquedaAlerta(''); setPaginaAlertas(1); } }]
+                                : []),
+                            ...(filtroAlerta !== 'todos'
+                                ? [{ id: 'alerta-status', label: `Estado: ${filtroAlerta}`, onRemove: () => { setFiltroAlerta('todos'); setPaginaAlertas(1); } }]
+                                : []),
+                            ...(ordenAlerta !== 'prioridad'
+                                ? [{ id: 'alerta-order', label: `Orden: ${ordenesAlerta.find((opcion) => opcion.value === ordenAlerta)?.label ?? ''}`, onRemove: () => { setOrdenAlerta('prioridad'); setPaginaAlertas(1); } }]
+                                : []),
+                        ]}
+                    />
+                </div>
+                <TablaAlertas
+                    alertas={alertasFiltradas}
+                    filtrosActivos={Boolean(busquedaAlerta.trim()) || filtroAlerta !== 'todos' || ordenAlerta !== 'prioridad'}
+                    onLimpiarFiltros={limpiarFiltrosAlerta}
+                />
                 <div className="mt-2 overflow-hidden rounded-lg border border-[var(--border)]">
                     <PaginationControls page={resumen.alertaPage} limit={resumen.alertaLimit} total={resumen.alertasStockBajoTotal} totalPages={resumen.alertaTotalPages} onPageChange={setPaginaAlertas} onLimitChange={(limite) => { setPaginaAlertas(1); setLimiteAlertas(limite); }} />
                 </div>

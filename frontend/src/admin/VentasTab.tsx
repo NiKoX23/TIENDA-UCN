@@ -15,6 +15,12 @@ import PaginationControls from '../components/PaginationControls';
 import { useListaPaginada } from '../hooks/useListaPaginada';
 import { listarBoletas, obtenerTotalesVentas, type BoletaVenta, type OrdenBoleta, type TotalesVentas } from '../services/listados.service';
 import AdminSectionHeader from '../components/AdminSectionHeader';
+import MobileFilterSheet, {
+    MobileAppliedFilterChips,
+    MobileFilterAccordion,
+    MobileFilterChoices,
+    MobileFilterEmptyState,
+} from '../components/MobileFilterSheet';
 
 const inputCls =
     'w-full rounded-xl border border-slate-400/20 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none focus:border-violet-400/60';
@@ -615,7 +621,7 @@ export default function VentasTab() {
             )}
 
             <AdminSectionHeader titulo="Historial de ventas registradas en la app" className="mt-5">
-                <div className="admin-toolbar">
+                <div className="admin-toolbar admin-filter-desktop">
                     <input
                         aria-label="Buscar en el historial de ventas"
                         className="admin-toolbar__search w-44 rounded-md border border-slate-400/20 bg-slate-950/30 px-3 py-2 text-xs text-slate-200 outline-none placeholder:text-slate-500 focus:border-slate-400/50"
@@ -638,6 +644,85 @@ export default function VentasTab() {
                     </select>
                 </div>
             </AdminSectionHeader>
+            <div className="admin-mobile-filters">
+                <input
+                    aria-label="Buscar en el historial de ventas"
+                    className="vcm-input admin-mobile-filter-search"
+                    onChange={(event) => setBusqueda(event.target.value)}
+                    placeholder="Buscar venta o producto"
+                    type="search"
+                    value={busqueda}
+                />
+                <MobileFilterSheet<{ tipo: typeof filtroTipo; orden: OrdenBoleta }>
+                    title="Filtros de ventas"
+                    values={{ tipo: filtroTipo, orden }}
+                    emptyValue={{ tipo: 'todos', orden: 'fecha-desc' }}
+                    activeCount={Number(Boolean(busqueda.trim())) + Number(filtroTipo !== 'todos') + Number(orden !== 'fecha-desc')}
+                    sortLabel={({
+                        'fecha-desc': 'Fecha reciente',
+                        'fecha-asc': 'Fecha antigua',
+                        subtotal: 'Mayor subtotal',
+                        cantidad: 'Mayor cantidad',
+                        producto: 'Producto A-Z',
+                    })[orden]}
+                    onApply={(filters) => {
+                        setFiltroTipo(filters.tipo);
+                        setOrden(filters.orden);
+                    }}
+                >
+                    {(draft, update, section) => (
+                        <>
+                            <MobileFilterAccordion title="Tipo de venta" open={section === 'filters'}>
+                                <MobileFilterChoices<'todos' | TipoVenta>
+                                    value={draft.tipo}
+                                    options={[
+                                        { value: 'todos', label: 'Todos los tipos' },
+                                        { value: 'normal', label: 'Normal' },
+                                        { value: 'tac', label: 'TAC' },
+                                    ]}
+                                    onChange={(value) => update('tipo', value)}
+                                />
+                            </MobileFilterAccordion>
+                            <MobileFilterAccordion title="Ordenar por" open={section === 'sort'}>
+                                <MobileFilterChoices<OrdenBoleta>
+                                    value={draft.orden}
+                                    options={[
+                                        { value: 'fecha-desc', label: 'Fecha reciente' },
+                                        { value: 'fecha-asc', label: 'Fecha antigua' },
+                                        { value: 'subtotal', label: 'Mayor subtotal' },
+                                        { value: 'cantidad', label: 'Mayor cantidad' },
+                                        { value: 'producto', label: 'Producto A-Z' },
+                                    ]}
+                                    onChange={(value) => update('orden', value)}
+                                />
+                            </MobileFilterAccordion>
+                        </>
+                    )}
+                </MobileFilterSheet>
+                <MobileAppliedFilterChips
+                    chips={[
+                        ...(busqueda.trim()
+                            ? [{ id: 'sales-search', label: `Búsqueda: ${busqueda.trim()}`, onRemove: () => setBusqueda('') }]
+                            : []),
+                        ...(filtroTipo !== 'todos'
+                            ? [{ id: 'sales-type', label: `Tipo: ${filtroTipo.toUpperCase()}`, onRemove: () => setFiltroTipo('todos') }]
+                            : []),
+                        ...(orden !== 'fecha-desc'
+                            ? [{
+                                id: 'sales-order',
+                                label: `Orden: ${({
+                                    'fecha-desc': 'Fecha reciente',
+                                    'fecha-asc': 'Fecha antigua',
+                                    subtotal: 'Mayor subtotal',
+                                    cantidad: 'Mayor cantidad',
+                                    producto: 'Producto A-Z',
+                                })[orden]}`,
+                                onRemove: () => setOrden('fecha-desc'),
+                            }]
+                            : []),
+                    ]}
+                />
+            </div>
 
             {cargando && boletas.length === 0 ? (
                 <div className="mt-8 text-xs font-bold uppercase tracking-[0.18em] text-slate-100 before:mb-3 before:block before:h-10 before:w-10 before:rounded-full before:border-2 before:border-slate-400/20 before:border-r-violet-600 before:border-t-violet-300 before:animate-spin">
@@ -682,9 +767,19 @@ export default function VentasTab() {
                         </tbody>
                     </table>
                     {boletas.length === 0 && !cargando && (
-                        <p className="border-t border-slate-400/10 px-4 py-6 text-center text-sm text-slate-500">
-                                No hay boletas que coincidan con estos filtros.
-                        </p>
+                        <>
+                            <p className="admin-desktop-empty border-t border-slate-400/10 px-4 py-6 text-center text-sm text-slate-500">
+                                    No hay boletas que coincidan con estos filtros.
+                            </p>
+                            <MobileFilterEmptyState
+                                active={Boolean(busqueda.trim()) || filtroTipo !== 'todos' || orden !== 'fecha-desc'}
+                                onClear={() => {
+                                    setBusqueda('');
+                                    setFiltroTipo('todos');
+                                    setOrden('fecha-desc');
+                                }}
+                            />
+                        </>
                     )}
                     <PaginationControls
                         page={lista.pagina}

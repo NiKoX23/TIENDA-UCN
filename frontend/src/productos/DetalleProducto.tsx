@@ -15,6 +15,7 @@ import { crearReserva, type DatosCrearReserva } from '../services/reservas.servi
 import type { Reserva } from '../services/reservas.service';
 import ReservaConfirmacionModal from '../reservas/ReservaConfirmacionModal';
 import { mensajeErrorApi } from '../utils/mensajeErrorApi';
+import MobileBottomNav from '../components/MobileBottomNav';
 
 interface DetalleProductoProps {
   usuario: Usuario | null;
@@ -94,6 +95,7 @@ export default function DetalleProducto({ usuario, tema, onToggleTema, onPerfil,
   const [cantidad, setCantidad] = useState(1);
   const [errorCantidad, setErrorCantidad] = useState('');
   const [agregado, setAgregado] = useState(false);
+  const [cuentaAbierta, setCuentaAbierta] = useState(false);
   const carrito = useCarrito(usuario?.uid);
   const sincronizarVariantesCarrito = carrito.sincronizarVariantes;
 
@@ -399,6 +401,11 @@ export default function DetalleProducto({ usuario, tema, onToggleTema, onPerfil,
 
           <UserAvatarMenu
             usuario={usuario}
+            tema={tema}
+            onToggleTema={onToggleTema}
+            open={cuentaAbierta}
+            onOpenChange={setCuentaAbierta}
+            className="store-header-account"
             onLogin={onLogin}
             onPerfil={onPerfil}
             onReservas={() => navigate('/reservas')}
@@ -537,6 +544,14 @@ export default function DetalleProducto({ usuario, tema, onToggleTema, onPerfil,
           </div>
         </div>
       </main>
+      <MobileBottomNav
+        carritoCantidad={carrito.cantidadTotal}
+        onInicio={() => navigate('/')}
+        onCategorias={() => navigate('/')}
+        onFavoritos={() => navigate('/')}
+        onCarrito={() => esInvitado ? onLogin() : setCarritoAbierto(true)}
+        onCuenta={() => setCuentaAbierta((actual) => !actual)}
+      />
 
       {zoomAbierto && (
         <div className="storefront-detail-zoom-overlay fixed inset-0 z-[120] grid place-items-center p-6" role="presentation" onClick={cerrarZoom}>

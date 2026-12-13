@@ -17,6 +17,12 @@ import PaginationControls from '../components/PaginationControls';
 import type { PaginatedResponse } from '../services/pagination';
 import ReservaDetalleModal from './ReservaDetalleModal';
 import ReservaModal from './ReservaModal';
+import MobileFilterSheet, {
+  MobileAppliedFilterChips,
+  MobileFilterAccordion,
+  MobileFilterChoices,
+  MobileFilterEmptyState,
+} from '../components/MobileFilterSheet';
 
 interface ReservasPanelProps {
   administrador: boolean;
@@ -370,7 +376,7 @@ export default function ReservasPanel({
           descripcion="Revisa productos, clientes y estados de retiro."
           className="mb-5"
         >
-          <div className="admin-toolbar admin-toolbar--reservation">
+          <div className="admin-toolbar admin-toolbar--reservation admin-filter-desktop">
             <label className="admin-toolbar__field">
               Buscar por código o cliente
               <input
@@ -433,7 +439,7 @@ export default function ReservasPanel({
       {error && <p className="vcm-alert mb-4" role="alert">{error}</p>}
 
       {administrador && (
-        <div className="mb-4 grid gap-3 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:grid-cols-[minmax(12rem,1fr)_12rem_12rem]">
+        <div className="mb-4 grid gap-3 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:grid-cols-[minmax(12rem,1fr)_12rem_12rem] admin-filter-desktop">
           <label className="block text-xs font-bold text-[var(--text-soft)]">
             Buscar por código o cliente
             <input
@@ -475,6 +481,69 @@ export default function ReservasPanel({
         </div>
       )}
 
+      {administrador && (
+        <div className="admin-mobile-filters">
+          <input
+            aria-label="Buscar reservas por código o cliente"
+            className="vcm-input admin-mobile-filter-search"
+            type="search"
+            value={busqueda}
+            onChange={(event) => { setBusqueda(event.target.value); setPagina(1); }}
+            placeholder="RES-... o correo"
+          />
+          <MobileFilterSheet<{ estado: typeof filtroEstado; orden: typeof ordenFecha }>
+            title="Filtros de reservas"
+            values={{ estado: filtroEstado, orden: ordenFecha }}
+            emptyValue={{ estado: 'TODOS', orden: 'proxima' }}
+            activeCount={Number(Boolean(busqueda.trim())) + Number(filtroEstado !== 'TODOS') + Number(ordenFecha !== 'proxima')}
+            sortLabel={ordenFecha === 'proxima' ? 'Fecha más próxima' : 'Fecha más lejana'}
+            onApply={(filters) => {
+              setFiltroEstado(filters.estado);
+              setOrdenFecha(filters.orden);
+              setPagina(1);
+            }}
+          >
+            {(draft, update, section) => (
+              <>
+                <MobileFilterAccordion title="Estado" open={section === 'filters'}>
+                  <MobileFilterChoices<EstadoReserva | 'TODOS'>
+                    value={draft.estado}
+                    options={[
+                      { value: 'TODOS', label: 'Todos los estados' },
+                      ...ESTADOS_RESERVA.map((estado) => ({ value: estado, label: ETIQUETAS_ESTADO[estado] })),
+                    ]}
+                    onChange={(value) => update('estado', value)}
+                  />
+                </MobileFilterAccordion>
+                <MobileFilterAccordion title="Ordenar retiro" open={section === 'sort'}>
+                  <MobileFilterChoices<'proxima' | 'lejana'>
+                    value={draft.orden}
+                    options={[
+                      { value: 'proxima', label: 'Fecha más próxima' },
+                      { value: 'lejana', label: 'Fecha más lejana' },
+                    ]}
+                    onChange={(value) => update('orden', value)}
+                  />
+                </MobileFilterAccordion>
+              </>
+            )}
+          </MobileFilterSheet>
+          <MobileAppliedFilterChips
+            chips={[
+              ...(busqueda.trim()
+                ? [{ id: 'reservations-search', label: `Búsqueda: ${busqueda.trim()}`, onRemove: () => { setBusqueda(''); setPagina(1); } }]
+                : []),
+              ...(filtroEstado !== 'TODOS'
+                ? [{ id: 'reservations-status', label: `Estado: ${ETIQUETAS_ESTADO[filtroEstado]}`, onRemove: () => { setFiltroEstado('TODOS'); setPagina(1); } }]
+                : []),
+              ...(ordenFecha !== 'proxima'
+                ? [{ id: 'reservations-order', label: 'Orden: Fecha más lejana', onRemove: () => { setOrdenFecha('proxima'); setPagina(1); } }]
+                : []),
+            ]}
+          />
+        </div>
+      )}
+
       {cargando && <div className="vcm-spinner py-10">Cargando reservas...</div>}
 
       {!cargando && reservas.length === 0 && (
@@ -494,6 +563,17 @@ export default function ReservasPanel({
                 ? 'No tienes reservas asignadas'
                 : 'Aún no tienes reservas'}
           </h3>
+          {administrador && (
+            <MobileFilterEmptyState
+              active={Boolean(busqueda.trim()) || filtroEstado !== 'TODOS' || ordenFecha !== 'proxima'}
+              onClear={() => {
+                setBusqueda('');
+                setFiltroEstado('TODOS');
+                setOrdenFecha('proxima');
+                setPagina(1);
+              }}
+            />
+          )}
           <p className="mx-auto mt-2 max-w-sm text-sm text-[var(--text-soft)]">
             {administrador
               ? 'Cuando un cliente reserve productos, verás aquí los detalles para gestionar el retiro.'
