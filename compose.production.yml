@@ -177,10 +177,16 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+      - /var/cache/nginx
+      - /var/run
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
 
   analitica:
     build:
@@ -220,9 +226,14 @@ services:
     volumes:
       - product_images:/usr/share/nginx/html/productos:ro
     depends_on:
-      - frontend
-      - backend
-      - product-images-init
+      frontend:
+        condition: service_started
+        restart: true
+      backend:
+        condition: service_started
+        restart: true
+      product-images-init:
+        condition: service_completed_successfully
     security_opt:
       - no-new-privileges:true
     cap_drop:
