@@ -751,7 +751,15 @@ export default function ControlTacTab() {
 
                         <footer className="tac-dialog-divider mt-5 flex flex-wrap items-center justify-between gap-2 border-t pt-4">
                             <div>
-                                {editando && !editando.tieneVenta && !modoEdicion && <button type="button" className={botonPeligroCls} onClick={() => borrarDocumento(editando)}>Eliminar documento</button>}
+                                {editando && !editando.tieneVenta && !modoEdicion && <button type="button" aria-label="Eliminar documento" className={`${botonPeligroCls} inline-flex h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-5 transition-all hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFA829]`} onClick={() => borrarDocumento(editando)}>
+                                    <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                        <path d="M3 6h18" />
+                                        <path d="M8 6V4h8v2" />
+                                        <path d="m19 6-1 14H6L5 6" />
+                                        <path d="M10 11v5M14 11v5" />
+                                    </svg>
+                                    Eliminar
+                                </button>}
                             </div>
                             <div className="flex gap-2">
                                 {modoEdicion ? (
@@ -760,7 +768,13 @@ export default function ControlTacTab() {
                                         <button type="submit" className={botonSecundarioCls} disabled={guardando || (!varianteSeleccionada && !editando?.tieneVenta) || (!editando && !archivoPdf)}>{guardando ? 'Guardando...' : editando ? 'Guardar cambios' : 'Crear documento'}</button>
                                     </>
                                 ) : editando ? (
-                                    <button type="button" className={botonSecundarioCls} onClick={() => setModoEdicion(true)}>Editar documento</button>
+                                    <button type="button" aria-label="Editar documento" className={`${botonSecundarioCls} inline-flex h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-white/10 px-5 transition-colors hover:bg-[#215FA8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFA829]`} onClick={() => setModoEdicion(true)}>
+                                        <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                            <path d="m16 4 4 4" />
+                                            <path d="M4 20l4.5-1 11-11a2.12 2.12 0 0 0-3-3l-11 11L4 20Z" />
+                                        </svg>
+                                        Editar
+                                    </button>
                                 ) : null}
                             </div>
                         </footer>
