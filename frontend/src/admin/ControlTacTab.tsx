@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { formatearCLP } from '../utils/precio';
@@ -135,6 +135,10 @@ export default function ControlTacTab() {
     const [modoEdicion, setModoEdicion] = useState(false);
     const [formulario, setFormulario] = useState<FormularioDocumento>(formularioVacio);
     const [archivoPdf, setArchivoPdf] = useState<File | null>(null);
+    const [busquedaVariante, setBusquedaVariante] = useState('');
+    const [listaVariantesAbierta, setListaVariantesAbierta] = useState(false);
+    const [indiceVarianteActivo, setIndiceVarianteActivo] = useState(0);
+    const selectorVarianteRef = useRef<HTMLDivElement | null>(null);
     const [configuracionArchivos, setConfiguracionArchivos] = useState<ConfiguracionArchivos | null>(null);
     const [errorConfiguracionArchivos, setErrorConfiguracionArchivos] = useState('');
 
@@ -212,7 +216,12 @@ export default function ControlTacTab() {
         if (!formularioAbierto) return;
         const overflowAnterior = document.body.style.overflow;
         const cerrarConEscape = (evento: KeyboardEvent) => {
-            if (evento.key === 'Escape') setFormularioAbierto(false);
+            if (evento.key !== 'Escape') return;
+            if (listaVariantesAbierta) {
+                setListaVariantesAbierta(false);
+                return;
+            }
+            setFormularioAbierto(false);
         };
         document.body.style.overflow = 'hidden';
         window.addEventListener('keydown', cerrarConEscape);
@@ -220,12 +229,29 @@ export default function ControlTacTab() {
             document.body.style.overflow = overflowAnterior;
             window.removeEventListener('keydown', cerrarConEscape);
         };
-    }, [formularioAbierto]);
+    }, [formularioAbierto, listaVariantesAbierta]);
+
+    useEffect(() => {
+        if (!listaVariantesAbierta) return;
+        const cerrarAlHacerClickFuera = (evento: MouseEvent) => {
+            if (selectorVarianteRef.current && !selectorVarianteRef.current.contains(evento.target as Node)) {
+                setListaVariantesAbierta(false);
+            }
+        };
+        document.addEventListener('mousedown', cerrarAlHacerClickFuera);
+        return () => document.removeEventListener('mousedown', cerrarAlHacerClickFuera);
+    }, [listaVariantesAbierta]);
+
+    const capitalizar = (valor: string) => valor ? valor[0].toLocaleUpperCase('es-CL') + valor.slice(1) : '';
+    const etiquetaVariante = (item: ItemInventario) =>
+        [item.nombre, item.color ? capitalizar(item.color) : '', item.talla ? `Talla ${item.talla}` : ''].filter(Boolean).join(' · ');
 
     const abrirNuevo = () => {
         setEditando(null);
         setArchivoPdf(null);
         setFormulario(formularioVacio());
+        setBusquedaVariante('');
+        setListaVariantesAbierta(false);
         setModoEdicion(true);
         setFormularioAbierto(true);
         setError('');
@@ -235,7 +261,11 @@ export default function ControlTacTab() {
     const verDocumento = (documento: DocumentoTac) => {
         setEditando(documento);
         setArchivoPdf(null);
-        setFormulario(datosFormulario(documento));
+        const datos = datosFormulario(documento);
+        const varianteActual = inventario.find((item) => item.sku === datos.sku);
+        setFormulario(datos);
+        setBusquedaVariante(varianteActual ? etiquetaVariante(varianteActual) : datos.sku);
+        setListaVariantesAbierta(false);
         setModoEdicion(false);
         setFormularioAbierto(true);
         setError('');
@@ -298,7 +328,26 @@ export default function ControlTacTab() {
 
     const varianteSeleccionada = inventario.find((item) => item.sku === formulario.sku);
 
+    const normalizarTexto = (texto: string) =>
+        texto
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLocaleLowerCase('es-CL')
+            .trim();
+
+    const variantesFiltradas = useMemo(() => {
+        const consulta = normalizarTexto(busquedaVariante);
+        const etiquetaActual = varianteSeleccionada ? normalizarTexto(etiquetaVariante(varianteSeleccionada)) : '';
+        if (!consulta || (formulario.sku && consulta === etiquetaActual)) return inventario;
+        const resultados = inventario.filter((item) =>
+            normalizarTexto(`${item.nombre} ${item.sku} ${item.talla || 'unica'} ${item.color ?? ''}`).includes(consulta),
+        );
+        const ordenTalla = (talla: string) => ({ S: 1, M: 2, L: 3, XL: 4, XXL: 5 } as Record<string, number>)[talla.toUpperCase()] ?? 0;
+        return resultados.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es-CL') || (a.color ?? '').localeCompare(b.color ?? '', 'es-CL') || ordenTalla(a.talla) - ordenTalla(b.talla) || a.talla.localeCompare(b.talla, 'es-CL'));
+    }, [inventario, busquedaVariante, varianteSeleccionada, formulario.sku]);
+
     const cerrarFormulario = () => {
+        setListaVariantesAbierta(false);
         setFormularioAbierto(false);
         setModoEdicion(false);
     };
@@ -485,7 +534,18 @@ export default function ControlTacTab() {
                                     <p className="tac-dialog-label mt-1 text-xs">Asociado a venta: producto, cantidad y precio protegidos.</p>
                                 )}
                             </div>
-                            <button type="button" aria-label="Cerrar documento" className={botonSecundarioCls} onClick={cerrarFormulario}>Cerrar</button>
+                            <button
+                                type="button"
+                                aria-label="Cerrar"
+                                title="Cerrar"
+                                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[#00B0DE] bg-[#023359] text-[#FFFFFF] transition-colors hover:bg-[#215FA8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFA829] sm:h-10 sm:w-10"
+                                onClick={cerrarFormulario}
+                            >
+                                <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <path d="M18 6 6 18" />
+                                    <path d="m6 6 12 12" />
+                                </svg>
+                            </button>
                         </header>
 
                         {error && <p className="tac-feedback--error mb-4 rounded-lg px-3 py-2 text-sm">{error}</p>}
@@ -500,22 +560,110 @@ export default function ControlTacTab() {
                                     Fecha
                                     <input className={`${inputCls} mt-1`} type="date" required value={formulario.fecha} onChange={(e) => setFormulario({ ...formulario, fecha: e.target.value })} />
                                 </label>
-                                <label className="tac-dialog-label text-xs font-bold sm:col-span-2">
-                                    Producto / variante
-                                    <select
-                                        className={`${inputCls} mt-1`}
-                                        required
-                                        disabled={Boolean(editando?.tieneVenta)}
-                                        value={formulario.sku}
-                                        onChange={(e) => {
-                                            const variante = inventario.find((item) => item.sku === e.target.value);
-                                            setFormulario({ ...formulario, sku: e.target.value, precioTac: variante ? String(variante.precioTac) : formulario.precioTac });
-                                        }}
-                                    >
-                                        <option value="">Selecciona una variante</option>
-                                        {inventario.map((item) => <option key={item.sku} value={item.sku}>{item.nombre} · {item.sku} · {item.talla || 'única'}{item.color ? ` · ${item.color}` : ''}</option>)}
-                                    </select>
-                                </label>
+                                <div className="tac-dialog-label relative text-xs font-bold sm:col-span-2" ref={selectorVarianteRef}>
+                                    <label htmlFor="tac-variante-busqueda">Producto / variante</label>
+                                    <div className="relative mt-1">
+                                        <input
+                                            id="tac-variante-busqueda"
+                                            type="text"
+                                            role="combobox"
+                                            aria-expanded={listaVariantesAbierta}
+                                            aria-controls="tac-variante-opciones"
+                                            aria-autocomplete="list"
+                                            autoComplete="off"
+                                            className={`${inputCls} ${busquedaVariante && !editando?.tieneVenta ? 'pr-9' : ''}`}
+                                            disabled={Boolean(editando?.tieneVenta)}
+                                            placeholder="Escribe para filtrar por producto, SKU, talla o color..."
+                                            value={busquedaVariante}
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Escape') { setListaVariantesAbierta(false); return; }
+                                                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                                                    e.preventDefault();
+                                                    setListaVariantesAbierta(true);
+                                                    setIndiceVarianteActivo((actual) => variantesFiltradas.length ? (actual + (e.key === 'ArrowDown' ? 1 : -1) + variantesFiltradas.length) % variantesFiltradas.length : 0);
+                                                }
+                                                if (e.key === 'Enter' && listaVariantesAbierta && variantesFiltradas[indiceVarianteActivo]) {
+                                                    e.preventDefault();
+                                                    const item = variantesFiltradas[indiceVarianteActivo];
+                                                    setFormulario((actual) => ({ ...actual, sku: item.sku, precioTac: String(item.precioTac) }));
+                                                    setBusquedaVariante(etiquetaVariante(item));
+                                                    setListaVariantesAbierta(false);
+                                                }
+                                            }}
+                                            onFocus={() => {
+                                                if (!editando?.tieneVenta) setListaVariantesAbierta(true);
+                                            }}
+                                            onChange={(e) => {
+                                                const valor = e.target.value;
+                                                setBusquedaVariante(valor);
+                                                setListaVariantesAbierta(true);
+                                                if (formulario.sku) {
+                                                    setFormulario((actual) => ({ ...actual, sku: '' }));
+                                                }
+                                            }}
+                                        />
+                                        {busquedaVariante && !editando?.tieneVenta && (
+                                            <button
+                                                type="button"
+                                                aria-label="Limpiar búsqueda de producto"
+                                                className="tac-dialog-muted absolute inset-y-0 right-2 flex items-center px-1 text-base leading-none hover:opacity-80"
+                                                onClick={() => {
+                                                    setBusquedaVariante('');
+                                                    setFormulario((actual) => ({ ...actual, sku: '' }));
+                                                    setListaVariantesAbierta(true);
+                                                }}
+                                            >
+                                                ×
+                                            </button>
+                                        )}
+                                    </div>
+                                    {listaVariantesAbierta && !editando?.tieneVenta && (
+                                        <ul
+                                            id="tac-variante-opciones"
+                                            role="listbox"
+                                            className="tac-dialog-card absolute z-20 mt-1 max-h-[320px] w-full snap-y snap-mandatory overflow-y-auto rounded-lg border border-[var(--border)] shadow-xl"
+                                        >
+                                            {variantesFiltradas.length === 0 ? (
+                                                <li className="px-4 py-3 text-[13px] font-normal text-[#9FB8D0]">
+                                                    No se encontraron productos
+                                                </li>
+                                            ) : (
+                                                variantesFiltradas.map((item) => {
+                                                    const seleccionada = item.sku === formulario.sku;
+                                                    return (
+                                                        <li key={item.sku} role="option" aria-selected={seleccionada} className="snap-start border-b border-white/10 last:border-b-0">
+                                                            <button
+                                                                type="button"
+                                                                className={`w-full border-l-[3px] px-4 py-3 text-left transition-colors hover:bg-[#215FA8] focus-visible:bg-[#215FA8] ${
+                                                                    seleccionada ? 'border-[#00B0DE]' : 'border-transparent'
+                                                                } ${indiceVarianteActivo === variantesFiltradas.indexOf(item) ? 'bg-[#215FA8]' : ''} ${
+                                                                    seleccionada ? 'font-bold' : ''
+                                                                }`}
+                                                                onClick={() => {
+                                                                    setFormulario((actual) => ({
+                                                                        ...actual,
+                                                                        sku: item.sku,
+                                                                        precioTac: String(item.precioTac),
+                                                                    }));
+                                                                    setBusquedaVariante(etiquetaVariante(item));
+                                                                    setListaVariantesAbierta(false);
+                                                                }}
+                                                            >
+                                                                <span className="flex flex-col gap-1">
+                                                                    <span className="text-[15px] font-bold text-white">{item.nombre}</span>
+                                                                    <span className="text-[13px] font-normal text-[#9FB8D0]">
+                                                                        {[item.color ? capitalizar(item.color) : '', item.talla ? `Talla ${item.talla}` : ''].filter(Boolean).map((parte) => <span key={parte}>{parte} <span aria-hidden="true">·</span> </span>)}
+                                                                        <span>SKU: <span className="font-mono">{item.sku}</span></span>
+                                                                    </span>
+                                                                </span>
+                                                            </button>
+                                                        </li>
+                                                    );
+                                                })
+                                            )}
+                                        </ul>
+                                    )}
+                                </div>
                                 <label className="tac-dialog-label text-xs font-bold">
                                     Cantidad
                                     <input className={`${inputCls} mt-1`} type="number" min="1" step="1" required disabled={Boolean(editando?.tieneVenta)} value={formulario.cantidad} onChange={(e) => setFormulario({ ...formulario, cantidad: e.target.value })} />

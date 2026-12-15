@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import type { FormEvent } from 'react';
 import axios from 'axios';
 import { useQuery } from '@tanstack/react-query';
@@ -9,8 +9,6 @@ import {
 } from '../services/analytics.service';
 import BackToStore from '../components/BackToStore';
 import AnalistaKpiCards from './AnalistaKpiCards';
-import AnalistaMainChart from './AnalistaMainChart';
-import AnalistaTopProductsCard from './AnalistaTopProductsCard';
 import AnalistaForecastTable from './AnalistaForecastTable';
 import AnalistaSummaryCard from './AnalistaSummaryCard';
 import UserAvatarMenu from '../components/UserAvatarMenu';
@@ -24,6 +22,9 @@ import MobileFilterSheet, {
   MobileFilterEmptyState,
 } from '../components/MobileFilterSheet';
 import { ADMIN_TABS, type AdminTabId } from './adminTabs';
+
+const AnalistaMainChart = lazy(() => import('./AnalistaMainChart'));
+const AnalistaTopProductsCard = lazy(() => import('./AnalistaTopProductsCard'));
 
 interface Categoria { idCategoria: number; nombre: string }
 interface Producto { codigoProducto: string; nombre: string; categoria: string }
@@ -342,8 +343,10 @@ export default function AnalistaTab({ tema, onToggleTema, usuario, onLogout, onS
           <>
             <AnalistaKpiCards prediccion={resultado.prediccion} resumen={resultado.resumen} />
             <div className="analista-main-row">
-              <AnalistaMainChart resultado={resultado} />
-              <AnalistaTopProductsCard prediccion={resultado.prediccion} />
+              <Suspense fallback={<div className="min-h-48" aria-busy="true" />}>
+                <AnalistaMainChart resultado={resultado} />
+                <AnalistaTopProductsCard prediccion={resultado.prediccion} />
+              </Suspense>
             </div>
             <div className="analista-lower-row">
               <AnalistaForecastTable prediccion={resultado.prediccion} />
