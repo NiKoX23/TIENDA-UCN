@@ -9,6 +9,7 @@ import {
   Post,
   Query,
   Res,
+  StreamableFile,
   UploadedFile,
   UseInterceptors,
   UseGuards,
@@ -129,13 +130,14 @@ export class VentasController {
   ) {
     const pdf = await this.ventasService.obtenerArchivoTac(idTac);
     response.set({
-      'Content-Type': 'application/pdf',
-      'Content-Length': pdf.length,
-      'Content-Disposition': `inline; filename="documento-TAC-${idTac}.pdf"`,
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
     });
-    return pdf;
+    return new StreamableFile(pdf, {
+      type: 'application/pdf',
+      disposition: `inline; filename="documento-TAC-${idTac}.pdf"`,
+      length: pdf.length,
+    });
   }
 
   @Delete('tac/:idTac')

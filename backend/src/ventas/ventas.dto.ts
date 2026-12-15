@@ -21,7 +21,7 @@ export class RegistrarVentaDto {
   fecha?: string;
 
   @IsString()
-  @MaxLength(20)
+  @MaxLength(30)
   sku!: string;
 
   @Type(() => Number)
@@ -85,7 +85,7 @@ export class CrearDocumentoTacDto {
   fecha?: string;
 
   @IsString()
-  @MaxLength(20)
+  @MaxLength(30)
   sku!: string;
 
   @Type(() => Number)
@@ -125,7 +125,7 @@ export class ActualizarDocumentoTacDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(20)
+  @MaxLength(30)
   sku?: string;
 
   @IsOptional()
